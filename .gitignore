@@ -1,0 +1,133 @@
+# ==============================================================================
+# Rust / Cargo
+# ==============================================================================
+# Cargo build output (including the shared workspace target directory).
+**/target/
+
+# Rust compiler backup files.
+**/*.rs.bk
+
+# Keep Cargo.lock tracked for this application/workspace so builds are reproducible.
+# Do not add Cargo.lock to this ignore file.
+
+# ==============================================================================
+# CMake / C / C++ build artifacts
+# ==============================================================================
+# Build directories; trailing slash means directories only, not build.rs files.
+**/build/
+**/build-*/
+**/cmake-build-*/
+
+# Generated CMake files, including accidental in-source build output.
+**/CMakeFiles/
+**/CMakeCache.txt
+**/cmake_install.cmake
+**/CTestTestfile.cmake
+**/compile_commands.json
+**/Testing/
+**/build.ninja
+**/.ninja_deps
+**/.ninja_log
+
+# Compiled native objects, libraries, executables, and debug symbols.
+**/*.o
+**/*.obj
+**/*.a
+**/*.lib
+**/*.so
+**/*.so.*
+**/*.dylib
+**/*.dll
+**/*.exe
+**/*.pdb
+**/*.ilk
+
+# ==============================================================================
+# Kinetib Voice offline-builder datasets
+# ==============================================================================
+# Downloaded raw corpora and prepared/converted datasets. These can be very large.
+**/offline_builder/data_raw/
+**/offline_builder/data/
+
+# Local benchmark outputs: timings and hardware-counter logs are reproducible.
+**/benchmark-results/
+
+# ==============================================================================
+# ASR model archives, extracted weights, and cached model artifacts
+# ==============================================================================
+# Keep `sherpa_onnx_asr_model/Cargo.toml` and `sherpa_onnx_asr_model/src/`
+# tracked, while ignoring downloaded model archives, extracted model folders,
+# and model weight binaries. Keep `tokens.txt` and small `test_wavs/*.wav`
+# test fixtures unignored so token maps and sample audio stay intact in Git.
+**/sherpa_onnx_asr_model/sherpa-onnx-*/
+**/sherpa_onnx_asr_model/dolphin/
+**/sherpa_onnx_asr_model/nemo-ctc/
+**/sherpa_onnx_asr_model/*.tar.bz2
+**/sherpa_onnx_asr_model/*.tar.gz
+**/sherpa_onnx_asr_model/*.tar.xz
+**/sherpa_onnx_asr_model/*.zip
+**/*.onnx
+**/*.ort
+**/*.bin
+**/*.safetensors
+**/*.pt
+**/*.pth
+**/*.gguf
+!**/sherpa_onnx_asr_model/**/tokens.txt
+!**/sherpa_onnx_asr_model/**/test_wavs/*.wav
+
+# ==============================================================================
+# Coverage, profilers, and test-run artifacts
+# ==============================================================================
+**/.nextest/
+**/tarpaulin-report.html
+**/cobertura.xml
+**/coverage/
+**/llvm-cov/
+**/grcov-report/
+**/*.profraw
+**/*.profdata
+**/*.gcda
+**/*.gcno
+**/*.lcov
+
+# Logs and crash dumps generated locally.
+*.log
+core.[0-9]*
+
+# ==============================================================================
+# Environment secrets and local configuration
+# ==============================================================================
+.env
+.env.*
+!.env.example
+!.env.template
+
+# ==============================================================================
+# Python helper-script artifacts (the repository has Python utility scripts)
+# ==============================================================================
+**/__pycache__/
+**/*.py[cod]
+**/.venv/
+**/venv/
+
+# ==============================================================================
+# Operating-system and editor artifacts
+# ==============================================================================
+.DS_Store
+**/.DS_Store
+Thumbs.db
+Desktop.ini
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+
+# ==============================================================================
+# Temporary files
+# ==============================================================================
+*.tmp
+*.temp
+*.orig
+*.rej
