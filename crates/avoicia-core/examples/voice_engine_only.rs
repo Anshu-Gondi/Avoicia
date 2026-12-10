@@ -4,8 +4,8 @@
 // `kinetib_voice::engine::VoiceEngine` without any ASR backend or text intent model.
 
 use anyhow::{bail, ensure, Context, Result};
-use kinetib_voice::engine::{EngineConfig, VoiceEngine};
-use kinetib_voice::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
+use avoicia_core::engine::{EngineConfig, VoiceEngine};
+use avoicia_core::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};

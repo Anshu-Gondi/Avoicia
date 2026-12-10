@@ -1,30 +1,45 @@
-# Kinetib Voice
+# Avoicia
 
-**A bounded-memory, multilingual voice-processing and intent-control subsystem for Kinetib.**
+**A bounded-memory, local-first, multilingual voice-processing and intent-control subsystem for Kinetib.**
 
-Kinetib Voice separates low-level audio processing from application-level interpretation and from offline model/codebook preparation. The native C core owns performance-sensitive DSP and fixed-capacity primitives; the Rust runtime coordinates lifecycle, ASR integration, transcript handling, deterministic intent and slot extraction, prompt drafting, and bounded communication between workers. The offline builder prepares datasets and generates artifacts that can be packaged with the runtime.
+Avoicia separates low-level audio capture and DSP from application-level interpretation and offline model/codebook preparation. The native C core (`c_core`) owns performance-sensitive DSP, feature extraction, vector quantization, and fixed-capacity primitives; the Rust workspace (`avoicia-core`, `avoicia-packs`, `avoicia-ui`) coordinates lifecycle, ASR backend integration, audio gain/pre-filtering, transcript cleanup, deterministic intent and slot extraction, prompt drafting, and bounded communication between workers. The offline builder prepares datasets and generates artifacts that can be packaged with the runtime.
 
-> **Financial safety rule:** classifying a request is not authorization to perform it. Money-moving requests must be reviewed through an explicit approval path. Negated, ambiguous, incomplete, invalid, or unsupported requests must not authorize a financial mutation. The voice smoke harness and benchmarks do not execute financial operations.
+> **Financial safety rule:** classifying a request is not authorization to perform it. Money-moving requests must be reviewed through an explicit approval path. Negated, ambiguous, incomplete, invalid, or unsupported requests must not authorize a financial mutation. The voice smoke harness, live E2E example, and benchmarks do not execute financial operations.
 
 ## Contents
 
-* [Goals and design principles](https://www.google.com/search?q=%23goals-and-design-principles)
-* [Architecture at a glance](https://www.google.com/search?q=%23architecture-at-a-glance)
-* [Repository layout](https://www.google.com/search?q=%23repository-layout)
-* [Runtime data flow](https://www.google.com/search?q=%23runtime-data-flow)
-* [The three main parts](https://www.google.com/search?q=%23the-three-main-parts)
-* [Codebooks and offline artifacts](https://www.google.com/search?q=%23codebooks-and-offline-artifacts)
-* [Memory, real-time, and cache constraints](https://www.google.com/search?q=%23memory-real-time-and-cache-constraints)
-* [Testing strategy](https://www.google.com/search?q=%23testing-strategy)
-* [Benchmarks and profiling](https://www.google.com/search?q=%23benchmarks-and-profiling)
-* [Build and development commands](https://www.google.com/search?q=%23build-and-development-commands)
-* [Data and generated files](https://www.google.com/search?q=%23data-and-generated-files)
-* [Dependency policy](https://www.google.com/search?q=%23dependency-policy)
-* [Current boundaries and future work](https://www.google.com/search?q=%23current-boundaries-and-future-work)
+- [Selected models and input/output profile](#selected-models-and-inputoutput-profile)
+- [Goals and design principles](#goals-and-design-principles)
+- [Architecture at a glance](#architecture-at-a-glance)
+- [Repository layout](#repository-layout)
+- [Runtime data flow](#runtime-data-flow)
+- [Codebooks and offline artifacts](#codebooks-and-offline-artifacts)
+- [Memory, real-time, and cache constraints](#memory-real-time-and-cache-constraints)
+- [Testing strategy](#testing-strategy)
+- [Benchmarks and profiling](#benchmarks-and-profiling)
+- [Build and development commands](#build-and-development-commands)
+- [Data and generated files](#data-and-generated-files)
+- [Dependency policy](#dependency-policy)
+- [Current boundaries and future work](#current-boundaries-and-future-work)
+
+## Selected models and input/output profile
+
+### Recommended active model choices
+
+- **English (`en`) — Streaming Zipformer (`f32`):** Uses the non-quantized `f32` ONNX files (`encoder-epoch-99-avg-1.onnx`, `decoder-epoch-99-avg-1.onnx`, `joiner-epoch-99-avg-1.onnx`, `tokens.txt`) from `sherpa-onnx-streaming-zipformer-en-2023-02-21`. In live WSL/Windows mic testing, non-quantized `f32` avoided extra quantization/dequantization graph overhead and gave cleaner recognition on soft speech while keeping peak HWM around `433.52 MiB` and releasing back to `321.26 MiB` RSS after dropping the backend.
+- **French (`fr`) — Streaming Zipformer (`f32`):** Uses the non-quantized `f32` ONNX files (`encoder-epoch-29-avg-9-with-averaged-model.onnx`, `decoder-epoch-29-avg-9-with-averaged-model.onnx`, `joiner-epoch-29-avg-9-with-averaged-model.onnx`, `tokens.txt`) from `sherpa-onnx-streaming-zipformer-fr-2023-04-14`. Delivers clean French command transcripts (such as `"DONNE CINQ MILLE DOLLARS À MON AMI LÉON"`) with ~`436.26 MiB` peak HWM and `324.34 MiB` post-drop RSS.
+- **Hindi (`hi`) & Code-Mixed Speech — Offline `dolphin` (`model.int8.onnx`):** Uses `sherpa_onnx_asr_model/dolphin/model.int8.onnx` and `tokens.txt`. Delivers sub-second offline inference (`~925–987 ms`), compact peak HWM (`~425–480 MiB`), clean post-drop memory (`~287–356 MiB` RSS), and strong Hindi + code-mixed command recognition (reaching `TransferMoney` at `0.940` confidence on `"मेरे दोस्त को पांच हजाररुप भेज दो।"`).
+- **Alternative Offline `hi` / Hinglish Option — `nemo-ctc` (`indicconformer-hi.int8.onnx`):** Captures Indian/Hinglish phonetics well (transcribing English loanwords into Devanagari), but is heavier in your current runs (`2554.37 ms` inference time and `983.09 MiB` peak HWM). Keep it as an optional/heavyweight alternative rather than the default low-footprint path.
+
+### Microphone input and pre-processing notes
+
+- **Windows + WSL capture path:** On laptops using `Intel® Smart Sound` digital microphone arrays forwarded into WSL, low input gain or distance from the array can keep signal RMS very low (`~0.00001–0.00003` in recent mic captures).
+- **Input & filter tuning:** Set Windows input level high (`~90–100%` with boost where appropriate), speak closer to the mic array, and apply a controlled pre-filter stage (`highpass=f=80,volume=+18dB,alimiter=limit=0.85`) rather than aggressive dynamic pumping during quiet pauses.
+- **Downstream normalization considerations:** Offline `dolphin` and `nemo-ctc` can emit Devanagari or mixed Latin/Devanagari tokens, and `en`/`fr` transcripts require normalized transfer/number/currency rules so phrases in English, French, and Hindi map consistently to structured intents instead of falling back to `Unknown`.
 
 ## Goals and design principles
 
-The project aims to provide a voice-processing path that is measurable, predictable under bounded workloads, and safe to integrate with financial application workflows.
+The project aims to provide a local-first voice-processing path that is measurable, predictable under bounded workloads, and safe to integrate with financial application workflows.
 
 1. **Deterministic logic before model assistance.** Transcript cleanup, intent classification, slot extraction, validation, and approval gates should have deterministic rules. A language model may help phrase or interpret a draft, but must not become the authority that approves a financial action.
 2. **Bounded resource use.** Fixed-capacity text, bounded queues, validated input sizes, explicit audio-frame contracts, and a documented runtime memory budget help avoid unbounded allocation in sensitive paths.
@@ -67,23 +82,22 @@ The diagram represents the intended architectural responsibilities visible from 
 ## Repository layout
 
 ```text
-kinetib_voice/
-├── Cargo.toml                    # Runtime package, features, dependencies
-├── build.rs                      # Builds/binds the native C core for Cargo
-├── src/                          # Production Rust runtime
-├── c_core/                       # Native C DSP and real-time primitives
+Avoicia/
+├── Cargo.toml                    # Workspace manifest
+├── crates/
+│   ├── avoicia-core/             # Core Rust runtime, DSP FFI, ASR backends, intent engine, examples/benches/tests
+│   ├── avoicia-packs/            # Modular language pack handling (.tar / model pack metadata)
+│   └── avoicia-ui/               # Slint UI integration layer
+├── c_core/                       # Native C23 DSP, VQ, and real-time primitives
 ├── offline_builder/              # Offline dataset preparation and codebook training
-├── benches/                      # Rust runtime and allocation benchmarks
-├── examples/                     # Runnable development/smoke examples
-├── tests/                        # Rust integration tests
-├── scripts/                      # Dataset, validation, benchmark and profiling helpers
+├── scripts/                      # Dataset, validation, benchmark, and profiling helpers
 └── benchmark-results/            # Local benchmark output; normally not committed
 
 ```
 
-### `src/` — normal Rust runtime
+### `crates/avoicia-core` (`src/`) — normal Rust runtime
 
-This is the application/runtime side. It runs during normal use and coordinates the components that process a transcript or audio frame.
+This is the core runtime side. It runs during normal use and coordinates the components that process a transcript or audio frame.
 
 | Path | Responsibility | Why it is separate |
 | --- | --- | --- |
@@ -142,7 +156,7 @@ The offline builder is a separate Cargo package for preparing data and producing
 
 **Why this separation matters:** corpus decoding, feature extraction over hours of audio, clustering, and validation can consume substantial CPU, RAM, disk, and GPU time. Performing that work offline avoids putting training dependencies and unpredictable batch workload into the latency-sensitive runtime. The exported codebook is a deployable artifact; the raw audio corpus is training input and should not be required on a production installation.
 
-### `benches/` — Rust benchmark targets
+### `crates/avoicia-core/benches/` — Rust benchmark targets
 
 These benchmark targets measure the Rust-facing runtime path independently from the C kernel benchmarks.
 
@@ -151,11 +165,13 @@ These benchmark targets measure the Rust-facing runtime path independently from 
 
 Allocation counts from Rust's global allocator do **not** automatically include memory allocated directly by C libraries, the operating system, or an ASR backend. Use process memory measurements and native instrumentation as separate sources of evidence.
 
-### `examples/` — executable examples
+### `crates/avoicia-core/examples/` — executable examples
 
-`examples/run_voice_engine.rs` is a development smoke harness. It helps verify native ABI initialization, text cleanup, intent/slot output, prompt drafting, and safe review behavior for a given transcript. It is not an application UI, ASR accuracy benchmark, or financial execution service. `examples/voice_engine_only.rs` exercises `VoiceEngine` (C DSP + VQ) without ASR or text intent models to measure the low-memory DSP/VQ floor.
+* `examples/live_voice_e2e.rs` exercises live microphone capture (or `.mp3` input), C DSP/VQ frame extraction, streaming or offline Sherpa-ONNX ASR, transcript cleanup, intent classification, and `/proc/self/status` memory stage logging.
+* `examples/run_voice_engine.rs` is a development smoke harness for verifying native ABI initialization, text cleanup, intent/slot output, prompt drafting, and safe review behavior for a given transcript.
+* `examples/voice_engine_only.rs` exercises `VoiceEngine` (C DSP + VQ) without ASR or text intent models to measure the low-memory DSP/VQ floor.
 
-### `tests/` — Rust integration tests
+### `crates/avoicia-core/tests/` — Rust integration tests
 
 The integration tests cover the cross-module contracts that are difficult to establish from a single module's unit tests:
 
@@ -197,7 +213,7 @@ The current structure contains codebook files in more than one location:
 * `offline_builder/output/fin_voice_codebooks.fvcb`: offline export output.
 * `offline_builder/output/fin_voice_codebooks.manifest.json`: export metadata/manifest.
 * `offline_builder/output/validation_report.md`: validation summary.
-* `src/codebooks/fin_voice_codebooks.fvcb`: packaged runtime copy.
+* `crates/avoicia-core/src/codebooks/fin_voice_codebooks.fvcb`: packaged runtime copy.
 * `c_core/src/codebook_*.c` and related generated sources: native codebook data/registry integration.
 
 Treat these as related representations of an artifact, not as interchangeable files. The export/copy/generation process should identify which file is canonical and validate dimensions, language IDs, normalization metadata, version, payload integrity, and manifest agreement before packaging. Do not update the runtime binary and native generated code independently without a reproducible validation path.
@@ -238,95 +254,124 @@ A passing test suite proves the tested invariants for those test cases. It does 
 
 ## Benchmarks and profiling
 
-Run Rust commands from the `kinetib_core` Cargo workspace root unless the workspace configuration says otherwise.
+Run workspace commands from the `Avoicia` repository root (`~/projects/Avoicia`).
 
 ### Correctness before performance
 
 ```bash
-cargo test -p kinetib_voice
-cargo check -p kinetib_voice --all-targets --message-format=short
+cargo test -p avoicia-core
+cargo check -p avoicia-core --all-targets --message-format=short
 
 ```
 
-### Compile and run the Rust benchmark targets
+### Live Mic E2E Runs (`live_voice_e2e` with `asr-sherpa-onnx`)
+
+#### English (`en`) — Streaming Zipformer (`f32`)
 
 ```bash
-cargo bench -p kinetib_voice --no-run
-./kinetib_voice/scripts/benchmark_rust.sh
+cargo run --release -p avoicia-core --example live_voice_e2e --features asr-sherpa-onnx -- \
+  mic \
+  en 128 \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-en-2023-02-21/encoder-epoch-99-avg-1.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-en-2023-02-21/decoder-epoch-99-avg-1.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-en-2023-02-21/joiner-epoch-99-avg-1.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-en-2023-02-21/tokens.txt
 
 ```
 
-If the scripts are run from inside `kinetib_voice`, use:
+#### French (`fr`) — Streaming Zipformer (`f32`)
 
 ```bash
-./scripts/benchmark_rust.sh
-./scripts/profile_rust_hardware.sh
+cargo run --release -p avoicia-core --example live_voice_e2e --features asr-sherpa-onnx -- \
+  mic \
+  fr 128 \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-fr-2023-04-14/encoder-epoch-29-avg-9-with-averaged-model.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-fr-2023-04-14/decoder-epoch-29-avg-9-with-averaged-model.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-fr-2023-04-14/joiner-epoch-29-avg-9-with-averaged-model.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/sherpa-onnx-streaming-zipformer-fr-2023-04-14/tokens.txt
 
 ```
 
-The benchmark scripts can write CSV/log files under `benchmark-results/`. Those files are local measurement artifacts, so the repository `.gitignore` should exclude them unless a particular report is intentionally curated and committed elsewhere.
+#### Hindi (`hi`) — Offline `dolphin` (`int8`)
 
-For hardware counters, Linux `perf` may be used if installed and permitted by the host/kernel. When running inside WSL or a virtualized environment, hardware counters may be unavailable or incomplete. Keep the fallback timing result and label missing counter values as unavailable; do not substitute estimates and present them as hardware measurements.
+```bash
+cargo run --release -p avoicia-core --example live_voice_e2e --features asr-sherpa-onnx -- \
+  mic \
+  hi 128 \
+  dolphin \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/dolphin/model.int8.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/dolphin/tokens.txt
+
+```
+
+#### Hindi (`hi`) — Offline `nemo-ctc` (`int8`, Heavyweight Option)
+
+```bash
+cargo run --release -p avoicia-core --example live_voice_e2e --features asr-sherpa-onnx -- \
+  mic \
+  hi 128 \
+  nemo-ctc \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/nemo-ctc/indicconformer-hi.int8.onnx \
+  /home/anshu_gondi/projects/Avoicia/sherpa_onnx_asr_model/nemo-ctc/indicconformer-tokens.txt
+
+```
 
 ### Measured Memory & Latency Snapshot
 
-Captured on Linux (`x86_64`) via `/proc/self/status` (`VmRSS` / `VmHWM`) and example timing logs (`voice_engine_only` and `live_voice_e2e`), compared against external Windows desktop reference notes for Wispr Flow (~800 MB RAM, cloud-dependent).
+Captured on Linux (`x86_64` in WSL2 on `LAPTOP-95Q8IIUR`) via `/proc/self/status` (`VmRSS` / `VmHWM`) during `live_voice_e2e` live mic runs (16 kHz mono PCM16, codebook `128`), alongside prior reference measurements.
 
-| Configuration / App | Mode / Scope | Peak `hwm_mib` (or Reported RAM) | Post-Drop / Exit `rss_mib` | Timing / Latency | Architecture & Privacy |
+| Configuration | Mode / Lang | ASR Elapsed (`elapsed_ms`) | Peak `hwm_mib` | Post-Drop / Exit `rss_mib` | Observed Output / Notes |
 | --- | --- | --- | --- | --- | --- |
-| `voice_engine_only` (Run 1) | C DSP + VQ only (`hi` mic) | `3.80 MiB` | `3.80 MiB` | Frame-level DSP/VQ (`124` frames, `prep_ms=11786.49` incl. capture) | Local-first, offline (no text output) |
-| `voice_engine_only` (Run 2) | C DSP + VQ only (`hi` mic) | `3.70 MiB` | `3.70 MiB` | Frame-level DSP/VQ (`149` frames, `prep_ms=5748.76` incl. capture) | Local-first, offline (no text output) |
-| Streaming Zipformer FR (`int8`) | Full pipeline (`fr` `epoch-29-avg-9-with-averaged-model.int8.onnx`) | `210.22 MiB` | `172.22 MiB` | `elapsed_ms=1507.84` (`prep_ms=75.10` on `common_voice_fr_19738183.wav`) | Local-first, offline |
-| `dolphin` (`model.int8.onnx`) | Full pipeline (offline) | `399.78 MiB` | `369.87 MiB` | `elapsed_ms=1398.66` | Local-first, offline |
-| Streaming Zipformer EN | Full pipeline (`en` streaming transducer) | `430.08 MiB` | `310.56 MiB` | `elapsed_ms=2849.67` | Local-first, offline |
-| `nemo-ctc` (`indicconformer-hi`) | Full pipeline (`hi` offline CTC) | `983.43 MiB` | `68.27 MiB` | `elapsed_ms=4532.93` | Local-first, offline |
-| Wispr Flow (Windows reference) | Desktop dictation client | ~800 MB (~763 MiB reported) | N/A (external) | Cloud round-trip + formatting | Cloud-dependent |
+| Streaming Zipformer `en` (`f32`) | Live mic (`en`, streaming) | `2197.32 ms` | `433.52 MiB` | `321.26 MiB` | `"AH MY FRIEND MADE FIVE THOUSAND RUPEES I KNOW IT MADE THE SIX THOUSAND"` (`Unknown`) |
+| Streaming Zipformer `fr` (`f32`) | Live mic (`fr`, streaming) | `1843.31 ms` | `436.26 MiB` | `324.34 MiB` | `"DONNE CINQ MILLE DOLLARS À MON AMI LÉON"` (`Unknown`) |
+| Offline `dolphin` (`model.int8.onnx`, Run 1) | Live mic (`hi`, offline) | `924.66 ms` | `428.94 MiB` | `352.28 MiB` | `"I व टू सेंट फाइव करो टू मय फ्रेंड।"` (`Unknown`) |
+| Offline `dolphin` (`model.int8.onnx`, Run 2) | Live mic (`hi`, offline) | `987.32 ms` | `480.05 MiB` | `355.49 MiB` | `"मेरा दोस्त एक न का पागल और बेवकूफ इंसान है उसे छोलेबटूरा नहीं मिलने चाहिए।"` (`Unknown`) |
+| Offline `dolphin` (`model.int8.onnx`, Run 3) | Live mic (`hi`, offline) | `942.15 ms` | `424.76 MiB` | `287.06 MiB` | `"मेरे दोस्त को पांच हजाररुप भेज दो।"` (`TransferMoney`, `conf=0.940`) |
+| Offline `nemo-ctc` (`indicconformer-hi.int8.onnx`) | Live mic (`hi`, offline) | `2554.37 ms` | `983.09 MiB` | `679.09 MiB` | `"आई वॉन्ट टू सेंड फाइव थाउजेंड करोड़ टू माई फ्रेंड"` (`Unknown`) |
 
-Notes: `VmHWM` tracks the highest resident set size reached during the process lifetime, while post-drop `rss_mib` reflects memory reclaimed after dropping the ASR backend. Compare latency across backends on identical `.wav` clips when tuning performance.
+Notes: `VmHWM` tracks peak resident set size across the process lifetime, while post-drop `rss_mib` reflects resident memory remaining after dropping the ASR backend. Live mic runs also include user speaking time in `prep_ms` and had low capture RMS (`~0.00001–0.00003`) before UI integration.
 
 ### Native C tests and benchmarks
 
 The native C project provides its own `CMakeLists.txt`, presets, test targets, and benchmark targets under `c_core/`. Discover the actual configured presets and options first:
 
 ```bash
-cmake --list-presets -S kinetib_voice/c_core
+cmake --list-presets -S c_core
 
 ```
 
-Then use a preset or the option names documented in `c_core/CMakeLists.txt` and `c_core/CMakePresets.json` to enable native tests/benchmarks. The exact option names should be taken from those files; do not assume that a generic `BUILD_TESTS` or `BUILD_BENCHMARKS` option exists.
-
-Do not compare a debug build against a release build and interpret the result as an algorithmic improvement. Record compiler flags, commit, CPU, run conditions, and whether SIMD/LTO/sanitizers were enabled.
+Then use a preset or the option names documented in `c_core/CMakeLists.txt` and `c_core/CMakePresets.json` to enable native tests/benchmarks.
 
 ## Build and development commands
 
 ### Rust unit and integration tests
 
-From the Cargo workspace root:
+From the repository root (`~/projects/Avoicia`):
 
 ```bash
-cargo test -p kinetib_voice
+cargo test -p avoicia-core
 
 ```
 
 Run one focused integration test target, for example:
 
 ```bash
-cargo test -p kinetib_voice --test intent_classification
-cargo test -p kinetib_voice --test prompt_review_flow
-cargo test -p kinetib_voice --test control_plane
-cargo test -p kinetib_voice --test engine_lifecycle
-cargo test -p kinetib_voice --test ffi_abi
+cargo test -p avoicia-core --test intent_classification
+cargo test -p avoicia-core --test prompt_review_flow
+cargo test -p avoicia-core --test control_plane
+cargo test -p avoicia-core --test engine_lifecycle
+cargo test -p avoicia-core --test ffi_abi
 
 ```
 
 ### Smoke harness
 
-From the Cargo workspace root:
+From the repository root:
 
 ```bash
-cargo run -p kinetib_voice --example run_voice_engine -- "transfer 250 to Rahul"
-cargo run -p kinetib_voice --example run_voice_engine -- "transfer 250 to Rahul and rust is good"
-cargo run -p kinetib_voice --example run_voice_engine -- "do not transfer 250 to Rahul"
+cargo run -p avoicia-core --example run_voice_engine -- "transfer 250 to Rahul"
+cargo run -p avoicia-core --example run_voice_engine -- "transfer 250 to Rahul and rust is good"
+cargo run -p avoicia-core --example run_voice_engine -- "do not transfer 250 to Rahul"
 
 ```
 
@@ -337,11 +382,9 @@ Expected safety characteristics: a complete transfer produces a review requireme
 The offline builder has its own `Cargo.toml`. Inspect its CLI help before invoking a workflow:
 
 ```bash
-cargo run --manifest-path kinetib_voice/offline_builder/Cargo.toml -- --help
+cargo run --manifest-path offline_builder/Cargo.toml -- --help
 
 ```
-
-The exact command sequence and required corpus paths are defined by `offline_builder/src/main.rs` and its configuration. Dataset preparation/training should run only when needed; it is not part of the normal runtime build or smoke test.
 
 ## Data and generated files
 
@@ -358,7 +401,7 @@ Keep these project sources under version control: Rust/C files, headers, tests, 
 
 ## Dependency policy
 
-The runtime manifest currently declares `anyhow`, `thiserror`, `tracing`, `crossbeam-channel`, `rayon`, `core_affinity`, `serde`, and `serde_json`, with `sherpa-onnx` optional behind `asr-sherpa-onnx`. Build dependencies include `cmake`, `cc`, and `bindgen`; development dependencies include `approx` and `tempfile`.
+The runtime manifest declares dependencies for error handling, logging, bounded concurrency, serialization, and optional `sherpa-onnx` behind `asr-sherpa-onnx`, with `cmake`, `cc`, and `bindgen` for native builds.
 
 Keep optional backends feature-gated so the base runtime does not load or require an optional ASR stack unless explicitly enabled. Audit dependencies before adding new ones: check whether the needed behavior can use the standard library or an existing dependency, and consider binary size, compile time, target compatibility, transitive dependencies, and runtime allocations. The offline builder may have a different dependency set because it performs batch data/ML work rather than real-time inference.
 
@@ -370,8 +413,8 @@ The directory structure shows the components available in this project, but it d
 * C test and benchmark targets are separate from ordinary Rust tests and may be disabled in the standard build;
 * Rust allocation benchmarks do not capture all native or third-party allocations;
 * cache and CPU-frequency data are hardware/OS dependent;
-* a smoke example validates the wired development path, not recognition accuracy over a representative evaluation corpus;
-* exported codebooks and generated native data need a clearly defined reproducibility/validation pipeline.
+* live mic and smoke examples validate wired development paths, not recognition accuracy over a representative evaluation corpus;
+* multilingual intent classification (`en` and `fr` transfer phrasing, Devanagari/mixed-script normalization, and currency/number parsing) and `avoicia-ui` (Slint) integration are active next steps.
 
 Recommended engineering sequence: **test correctness → establish performance baseline → profile the bottleneck → make one focused change → rerun correctness and benchmarks**. Preserve financial approval gates while optimizing the DSP and control path.
 

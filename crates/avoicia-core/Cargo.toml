@@ -1,0 +1,59 @@
+[package]
+name = "avoicia-core"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description.workspace = true
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+publish = false
+
+[lib]
+name = "avoicia_core"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib", "staticlib"]
+
+[[example]]
+name = "live_voice_e2e"
+path = "examples/live_voice_e2e.rs"
+required-features = ["asr-sherpa-onnx"]
+
+[[example]]
+name = "run_voice_engine"
+path = "examples/run_voice_engine.rs"
+
+[[example]]
+name = "voice_engine_only"
+path = "examples/voice_engine_only.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+thiserror = { workspace = true }
+tracing = { workspace = true }
+crossbeam-channel = { workspace = true }
+rayon = { workspace = true }
+core_affinity = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sherpa-onnx = { workspace = true, optional = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zakanto = { workspace = true, optional = true }
+
+[features]
+default = []
+asr-sherpa-onnx = ["dep:sherpa-onnx"]
+native-integrity = ["dep:zakanto"]
+
+[build-dependencies]
+cmake = { workspace = true }
+cc = { workspace = true }
+bindgen = { workspace = true }
+
+[dev-dependencies]
+approx = { workspace = true }
+tempfile = { workspace = true }

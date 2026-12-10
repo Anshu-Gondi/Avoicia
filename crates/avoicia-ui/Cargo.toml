@@ -1,0 +1,42 @@
+[package]
+name = "avoicia-ui"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Cross-platform Slint UI for Avoicia across desktop, mobile, and WebAssembly"
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+publish = false
+
+[lib]
+name = "avoicia_ui"
+path = "src/lib.rs"
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "avoicia-ui"
+path = "src/main.rs"
+
+[dependencies]
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+slint = { workspace = true }
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+avoicia-core = { path = "../avoicia-core" }
+avoicia-packs = { path = "../avoicia-packs" }
+
+[target.'cfg(target_family = "wasm")'.dependencies]
+wasm-bindgen = { workspace = true }
+
+[build-dependencies]
+slint-build = { workspace = true }
+
+[features]
+default = []
+asr-sherpa-onnx = ["avoicia-core/asr-sherpa-onnx"]

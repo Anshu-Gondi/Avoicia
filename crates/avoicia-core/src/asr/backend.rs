@@ -1,9 +1,12 @@
 //! ASR backend contract and the optional Sherpa-ONNX streaming and offline backends.
 //!
-//! The recognizer worker owns the backend. A backend is constructed *inside* that
-//! worker so native model/session handles never cross worker boundaries.
-//! Model weights and native ONNX Runtime allocations are intentionally tracked
-//! separately from the bounded Rust-side runtime working-set estimate.
+//! Designed for a 4-thread runtime (1 DSP, 1 ASR worker, 2 I/O threads):
+//! - The dedicated ASR worker owns the backend and constructs it locally so native
+//!   model/session handles never cross thread boundaries.
+//! - Supports CPU and GPU/NPU targets across vendors (`cuda`, `directml`, `coreml`,
+//!   `openvino`, or auto-selected accelerator) without hardcoding NVIDIA-only paths.
+//! - Minimizes Host-to-Device (H2D) traffic via 64-byte aligned frame batching into
+//!   `accept_waveform`, single-pass `i16 -> f32` conversion, and bounded decode steps.
 
 use std::path::PathBuf;
 use thiserror::Error;
@@ -16,6 +19,54 @@ pub const MAX_OFFLINE_UTTERANCE_SECONDS: usize = 15;
 pub const MAX_OFFLINE_UTTERANCE_SAMPLES: usize =
     (ASR_SAMPLE_RATE_HZ as usize) * MAX_OFFLINE_UTTERANCE_SECONDS;
 
+/// Hardware / power-vs-accuracy profile for runtime adaptation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HardwareTier {
+    /// Low-power / edge / battery-first: minimal threads, smaller batching, lower memory.
+    LowPower,
+    /// Balanced default for consumer CPUs/laptops.
+    Balanced,
+    /// Higher-throughput profile (e.g., GPU/NPU or AC power) with larger H2D batching.
+    HighThroughput,
+}
+
+/// Target compute device for ASR inference (CPU or non-NVIDIA/NVIDIA accelerators).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ComputeTarget {
+    Cpu,
+    /// Selects the preferred non-CPU accelerator provider for the current OS target.
+    AutoAccelerator,
+    NvidiaCuda,
+    DirectMl,
+    AppleCoreMl,
+    OpenVino,
+}
+
+impl ComputeTarget {
+    /// Resolve target to a Sherpa-ONNX / ONNX Runtime provider string.
+    /// Actual execution on GPU/NPU requires a matching `sherpa-onnx` / ONNX Runtime
+    /// build and available runtime drivers/libraries.
+    pub fn provider_name(self, target_os: &str) -> &'static str {
+        match self {
+            Self::Cpu => "cpu",
+            Self::NvidiaCuda => "cuda",
+            Self::DirectMl => "directml",
+            Self::AppleCoreMl => "coreml",
+            Self::OpenVino => "openvino",
+            Self::AutoAccelerator => match target_os {
+                "macos" | "ios" => "coreml",
+                "windows" => "directml",
+                // Explicit hardware selection is safer on Linux than assuming CUDA.
+                _ => "cpu",
+            },
+        }
+    }
+
+    pub fn is_accelerated(self, target_os: &str) -> bool {
+        self.provider_name(target_os) != "cpu"
+    }
+}
+
 #[derive(Debug, Error)]
 pub enum AsrError {
     #[error("invalid ASR configuration: {0}")]
@@ -24,7 +75,7 @@ pub enum AsrError {
     BackendFeatureDisabled,
     #[error("required ASR model file does not exist: {0:?}")]
     ModelFileMissing(PathBuf),
-    #[error("failed to create the Sherpa-ONNX streaming recognizer")]
+    #[error("failed to create the Sherpa-ONNX recognizer")]
     BackendCreateFailed,
     #[error("unsupported sample rate {actual}; this pipeline requires {expected} Hz")]
     UnsupportedSampleRate { expected: u32, actual: u32 },
@@ -93,6 +144,65 @@ pub enum AsrBackendConfig {
     SherpaOnnxOfflineDolphin(SherpaOfflineDolphinConfig),
 }
 
+fn resolve_provider(
+    compute_target: ComputeTarget,
+    provider_override: Option<&str>,
+) -> Result<String, AsrError> {
+    if let Some(custom) = provider_override {
+        let trimmed = custom.trim();
+        if trimmed.is_empty() {
+            return Err(AsrError::InvalidConfig(
+                "provider_override cannot be empty when Some(...)",
+            ));
+        }
+        return Ok(trimmed.to_owned());
+    }
+    Ok(compute_target
+        .provider_name(std::env::consts::OS)
+        .to_owned())
+}
+
+fn resolve_runtime_tuning(
+    compute_target: ComputeTarget,
+    provider_override: Option<&str>,
+    hardware_tier: HardwareTier,
+    requested_threads: Option<i32>,
+    requested_batch_frames: Option<usize>,
+    max_batch_frames: usize,
+) -> Result<(String, i32, usize), AsrError> {
+    let provider = resolve_provider(compute_target, provider_override)?;
+    let effective_accelerated = provider != "cpu";
+
+    let default_threads = match (effective_accelerated, hardware_tier) {
+        (true, _) => 1,
+        (false, HardwareTier::LowPower) => 1,
+        (false, HardwareTier::Balanced) => 2,
+        (false, HardwareTier::HighThroughput) => SHERPA_MAX_THREADS,
+    };
+    let num_threads = requested_threads.unwrap_or(default_threads);
+    if num_threads < 1 || num_threads > SHERPA_MAX_THREADS {
+        return Err(AsrError::InvalidConfig(
+            "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
+        ));
+    }
+
+    let default_batch = match (effective_accelerated, hardware_tier) {
+        (true, HardwareTier::HighThroughput) => 8,
+        (true, _) => 4,
+        (false, HardwareTier::LowPower) => 2,
+        (false, HardwareTier::Balanced) => 4,
+        (false, HardwareTier::HighThroughput) => 6,
+    };
+    let batch_frames = requested_batch_frames.unwrap_or(default_batch);
+    if batch_frames == 0 || batch_frames > max_batch_frames {
+        return Err(AsrError::InvalidConfig(
+            "batch_frames must be in 1..=max_batch_frames",
+        ));
+    }
+
+    Ok((provider, num_threads, batch_frames))
+}
+
 /// Configuration for a Sherpa-ONNX streaming transducer (encoder/decoder/joiner).
 /// The model must be compatible with the 16 kHz input contract.
 #[derive(Debug, Clone)]
@@ -101,8 +211,12 @@ pub struct SherpaOnlineTransducerConfig {
     pub decoder: PathBuf,
     pub joiner: PathBuf,
     pub tokens: PathBuf,
+    pub compute_target: ComputeTarget,
+    pub provider_override: Option<String>,
+    pub hardware_tier: HardwareTier,
     pub provider: String,
     pub num_threads: i32,
+    pub batch_frames: usize,
     pub enable_endpoint: bool,
     pub decoding_method: String,
 }
@@ -114,24 +228,59 @@ impl SherpaOnlineTransducerConfig {
         joiner: impl Into<PathBuf>,
         tokens: impl Into<PathBuf>,
     ) -> Self {
+        Self::with_target(
+            encoder,
+            decoder,
+            joiner,
+            tokens,
+            ComputeTarget::Cpu,
+            HardwareTier::Balanced,
+        )
+    }
+
+    pub fn with_target(
+        encoder: impl Into<PathBuf>,
+        decoder: impl Into<PathBuf>,
+        joiner: impl Into<PathBuf>,
+        tokens: impl Into<PathBuf>,
+        compute_target: ComputeTarget,
+        hardware_tier: HardwareTier,
+    ) -> Self {
+        let (provider, num_threads, batch_frames) = resolve_runtime_tuning(
+            compute_target,
+            None,
+            hardware_tier,
+            None,
+            None,
+            MAX_BATCH_FRAMES,
+        )
+        .unwrap_or_else(|_| ("cpu".to_owned(), 1, 4));
+
         Self {
             encoder: encoder.into(),
             decoder: decoder.into(),
             joiner: joiner.into(),
             tokens: tokens.into(),
-            provider: "cpu".to_owned(),
-            num_threads: 1,
+            compute_target,
+            provider_override: None,
+            hardware_tier,
+            provider,
+            num_threads,
+            batch_frames,
             enable_endpoint: true,
             decoding_method: "greedy_search".to_owned(),
         }
     }
 
     pub fn validate(&self) -> Result<(), AsrError> {
-        if self.num_threads < 1 || self.num_threads > SHERPA_MAX_THREADS {
-            return Err(AsrError::InvalidConfig(
-                "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
-            ));
-        }
+        let _ = resolve_runtime_tuning(
+            self.compute_target,
+            self.provider_override.as_deref(),
+            self.hardware_tier,
+            Some(self.num_threads),
+            Some(self.batch_frames),
+            MAX_BATCH_FRAMES,
+        )?;
         if self.provider.trim().is_empty() {
             return Err(AsrError::InvalidConfig(
                 "Sherpa-ONNX provider cannot be empty",
@@ -159,6 +308,9 @@ impl SherpaOnlineTransducerConfig {
 pub struct SherpaOfflineNemoCtcConfig {
     pub model: PathBuf,
     pub tokens: PathBuf,
+    pub compute_target: ComputeTarget,
+    pub provider_override: Option<String>,
+    pub hardware_tier: HardwareTier,
     pub provider: String,
     pub num_threads: i32,
     pub max_utterance_samples: usize,
@@ -166,21 +318,46 @@ pub struct SherpaOfflineNemoCtcConfig {
 
 impl SherpaOfflineNemoCtcConfig {
     pub fn new(model: impl Into<PathBuf>, tokens: impl Into<PathBuf>) -> Self {
+        Self::with_target(model, tokens, ComputeTarget::Cpu, HardwareTier::Balanced)
+    }
+
+    pub fn with_target(
+        model: impl Into<PathBuf>,
+        tokens: impl Into<PathBuf>,
+        compute_target: ComputeTarget,
+        hardware_tier: HardwareTier,
+    ) -> Self {
+        let (provider, num_threads, _) = resolve_runtime_tuning(
+            compute_target,
+            None,
+            hardware_tier,
+            None,
+            None,
+            MAX_BATCH_FRAMES,
+        )
+        .unwrap_or_else(|_| ("cpu".to_owned(), 1, 4));
+
         Self {
             model: model.into(),
             tokens: tokens.into(),
-            provider: "cpu".to_owned(),
-            num_threads: 1,
+            compute_target,
+            provider_override: None,
+            hardware_tier,
+            provider,
+            num_threads,
             max_utterance_samples: MAX_OFFLINE_UTTERANCE_SAMPLES,
         }
     }
 
     pub fn validate(&self) -> Result<(), AsrError> {
-        if self.num_threads < 1 || self.num_threads > SHERPA_MAX_THREADS {
-            return Err(AsrError::InvalidConfig(
-                "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
-            ));
-        }
+        let _ = resolve_runtime_tuning(
+            self.compute_target,
+            self.provider_override.as_deref(),
+            self.hardware_tier,
+            Some(self.num_threads),
+            None,
+            MAX_BATCH_FRAMES,
+        )?;
         if self.provider.trim().is_empty() {
             return Err(AsrError::InvalidConfig(
                 "Sherpa-ONNX provider cannot be empty",
@@ -207,6 +384,9 @@ impl SherpaOfflineNemoCtcConfig {
 pub struct SherpaOfflineDolphinConfig {
     pub model: PathBuf,
     pub tokens: PathBuf,
+    pub compute_target: ComputeTarget,
+    pub provider_override: Option<String>,
+    pub hardware_tier: HardwareTier,
     pub provider: String,
     pub num_threads: i32,
     pub max_utterance_samples: usize,
@@ -214,21 +394,46 @@ pub struct SherpaOfflineDolphinConfig {
 
 impl SherpaOfflineDolphinConfig {
     pub fn new(model: impl Into<PathBuf>, tokens: impl Into<PathBuf>) -> Self {
+        Self::with_target(model, tokens, ComputeTarget::Cpu, HardwareTier::Balanced)
+    }
+
+    pub fn with_target(
+        model: impl Into<PathBuf>,
+        tokens: impl Into<PathBuf>,
+        compute_target: ComputeTarget,
+        hardware_tier: HardwareTier,
+    ) -> Self {
+        let (provider, num_threads, _) = resolve_runtime_tuning(
+            compute_target,
+            None,
+            hardware_tier,
+            None,
+            None,
+            MAX_BATCH_FRAMES,
+        )
+        .unwrap_or_else(|_| ("cpu".to_owned(), 1, 4));
+
         Self {
             model: model.into(),
             tokens: tokens.into(),
-            provider: "cpu".to_owned(),
-            num_threads: 1,
+            compute_target,
+            provider_override: None,
+            hardware_tier,
+            provider,
+            num_threads,
             max_utterance_samples: MAX_OFFLINE_UTTERANCE_SAMPLES,
         }
     }
 
     pub fn validate(&self) -> Result<(), AsrError> {
-        if self.num_threads < 1 || self.num_threads > SHERPA_MAX_THREADS {
-            return Err(AsrError::InvalidConfig(
-                "Sherpa-ONNX num_threads must be in 1..=4 for the constrained profile",
-            ));
-        }
+        let _ = resolve_runtime_tuning(
+            self.compute_target,
+            self.provider_override.as_deref(),
+            self.hardware_tier,
+            Some(self.num_threads),
+            None,
+            MAX_BATCH_FRAMES,
+        )?;
         if self.provider.trim().is_empty() {
             return Err(AsrError::InvalidConfig(
                 "Sherpa-ONNX provider cannot be empty",
@@ -281,14 +486,14 @@ const MAX_DECODE_STEPS_PER_FRAME: usize = 32;
 const MAX_FINISH_DECODE_STEPS: usize = 256;
 #[cfg(feature = "asr-sherpa-onnx")]
 const TAIL_PADDING_FRAMES: usize = 15; // 300 ms
+#[allow(dead_code)]
+pub const MAX_BATCH_FRAMES: usize = 8; // up to 160 ms per H2D waveform push
 #[cfg(feature = "asr-sherpa-onnx")]
-const BATCH_FRAMES: usize = 4; // 80 ms per accept_waveform FFI call
-#[cfg(feature = "asr-sherpa-onnx")]
-const BATCH_SAMPLES: usize = ASR_FRAME_SAMPLES * BATCH_FRAMES;
+const MAX_BATCH_SAMPLES: usize = ASR_FRAME_SAMPLES * MAX_BATCH_FRAMES;
 
 #[cfg(feature = "asr-sherpa-onnx")]
 #[repr(align(64))]
-struct AlignedBatchBuffer([f32; BATCH_SAMPLES]);
+struct AlignedBatchBuffer([f32; MAX_BATCH_SAMPLES]);
 
 #[cfg(feature = "asr-sherpa-onnx")]
 #[repr(align(64))]
@@ -300,6 +505,7 @@ struct SherpaOnlineTransducer {
     stream: sherpa_onnx::OnlineStream,
     sample_rate_hz: u32,
     batch_buf: AlignedBatchBuffer,
+    batch_frames: usize,
     queued_frames: usize,
     silence_tail: AlignedSilenceTail,
     last_hash: u64,
@@ -311,6 +517,7 @@ struct SherpaOnlineTransducer {
 impl SherpaOnlineTransducer {
     fn create(config: SherpaOnlineTransducerConfig) -> Result<Self, AsrError> {
         config.validate()?;
+        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
 
         let mut recognizer_config = sherpa_onnx::OnlineRecognizerConfig::default();
         recognizer_config.model_config.transducer.encoder =
@@ -320,7 +527,7 @@ impl SherpaOnlineTransducer {
         recognizer_config.model_config.transducer.joiner =
             Some(config.joiner.to_string_lossy().into_owned());
         recognizer_config.model_config.tokens = Some(config.tokens.to_string_lossy().into_owned());
-        recognizer_config.model_config.provider = Some(config.provider);
+        recognizer_config.model_config.provider = Some(provider);
         recognizer_config.model_config.num_threads = config.num_threads;
         recognizer_config.enable_endpoint = config.enable_endpoint;
         recognizer_config.decoding_method = Some(config.decoding_method);
@@ -333,7 +540,8 @@ impl SherpaOnlineTransducer {
             recognizer,
             stream,
             sample_rate_hz: ASR_SAMPLE_RATE_HZ,
-            batch_buf: AlignedBatchBuffer([0.0; BATCH_SAMPLES]),
+            batch_buf: AlignedBatchBuffer([0.0; MAX_BATCH_SAMPLES]),
+            batch_frames: config.batch_frames,
             queued_frames: 0,
             silence_tail: AlignedSilenceTail([0.0; ASR_FRAME_SAMPLES * TAIL_PADDING_FRAMES]),
             last_hash: 0,
@@ -347,6 +555,7 @@ impl SherpaOnlineTransducer {
             return;
         }
         let samples = self.queued_frames * ASR_FRAME_SAMPLES;
+        // Single batched transfer per `batch_frames` window rather than per-frame calls.
         self.stream
             .accept_waveform(self.sample_rate_hz as i32, &self.batch_buf.0[..samples]);
         self.queued_frames = 0;
@@ -450,7 +659,7 @@ impl AsrBackend for SherpaOnlineTransducer {
         }
         self.queued_frames += 1;
 
-        if self.queued_frames == BATCH_FRAMES {
+        if self.queued_frames == self.batch_frames {
             self.flush_batch();
             self.drain_ready(MAX_DECODE_STEPS_PER_FRAME, sink)?;
         }
@@ -487,12 +696,16 @@ enum OfflineModelKind {
     NemoCtc {
         model: PathBuf,
         tokens: PathBuf,
+        compute_target: ComputeTarget,
+        provider_override: Option<String>,
         provider: String,
         num_threads: i32,
     },
     Dolphin {
         model: PathBuf,
         tokens: PathBuf,
+        compute_target: ComputeTarget,
+        provider_override: Option<String>,
         provider: String,
         num_threads: i32,
     },
@@ -510,11 +723,14 @@ struct SherpaOfflineCtc {
 impl SherpaOfflineCtc {
     fn create_nemo_ctc(config: SherpaOfflineNemoCtcConfig) -> Result<Self, AsrError> {
         config.validate()?;
+        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
         Ok(Self {
             kind: OfflineModelKind::NemoCtc {
                 model: config.model,
                 tokens: config.tokens,
-                provider: config.provider,
+                compute_target: config.compute_target,
+                provider_override: config.provider_override,
+                provider,
                 num_threads: config.num_threads,
             },
             sample_rate_hz: ASR_SAMPLE_RATE_HZ,
@@ -529,11 +745,14 @@ impl SherpaOfflineCtc {
 
     fn create_dolphin(config: SherpaOfflineDolphinConfig) -> Result<Self, AsrError> {
         config.validate()?;
+        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
         Ok(Self {
             kind: OfflineModelKind::Dolphin {
                 model: config.model,
                 tokens: config.tokens,
-                provider: config.provider,
+                compute_target: config.compute_target,
+                provider_override: config.provider_override,
+                provider,
                 num_threads: config.num_threads,
             },
             sample_rate_hz: ASR_SAMPLE_RATE_HZ,
@@ -552,24 +771,31 @@ impl SherpaOfflineCtc {
             OfflineModelKind::NemoCtc {
                 model,
                 tokens,
+                compute_target,
+                provider_override,
                 provider,
                 num_threads,
             } => {
+                let resolved = resolve_provider(*compute_target, provider_override.as_deref())
+                    .unwrap_or_else(|_| provider.clone());
                 cfg.model_config.nemo_ctc.model = Some(model.to_string_lossy().into_owned());
                 cfg.model_config.tokens = Some(tokens.to_string_lossy().into_owned());
-                cfg.model_config.provider = Some(provider.clone());
+                cfg.model_config.provider = Some(resolved);
                 cfg.model_config.num_threads = *num_threads;
             }
             OfflineModelKind::Dolphin {
                 model,
                 tokens,
+                compute_target,
+                provider_override,
                 provider,
                 num_threads,
             } => {
-                // Verify exact `dolphin` field names against your `sherpa_onnx` crate version.
+                let resolved = resolve_provider(*compute_target, provider_override.as_deref())
+                    .unwrap_or_else(|_| provider.clone());
                 cfg.model_config.dolphin.model = Some(model.to_string_lossy().into_owned());
                 cfg.model_config.tokens = Some(tokens.to_string_lossy().into_owned());
-                cfg.model_config.provider = Some(provider.clone());
+                cfg.model_config.provider = Some(resolved);
                 cfg.model_config.num_threads = *num_threads;
             }
         }
@@ -605,6 +831,7 @@ impl AsrBackend for SherpaOfflineCtc {
             });
         }
 
+        // Convert once into pre-reserved host buffer; decode happens once in `finish()`.
         self.samples.extend(
             pcm16
                 .iter()
@@ -653,9 +880,25 @@ mod tests {
         let config =
             SherpaOnlineTransducerConfig::new("enc.onnx", "dec.onnx", "join.onnx", "tokens.txt");
         assert_eq!(config.provider, "cpu");
-        assert_eq!(config.num_threads, 1);
+        assert_eq!(config.num_threads, 2);
+        assert_eq!(config.batch_frames, 4);
         assert!(config.enable_endpoint);
         assert_eq!(config.decoding_method, "greedy_search");
+    }
+
+    #[test]
+    fn accelerated_high_throughput_keeps_single_thread_and_larger_batch() {
+        let config = SherpaOnlineTransducerConfig::with_target(
+            "enc.onnx",
+            "dec.onnx",
+            "join.onnx",
+            "tokens.txt",
+            ComputeTarget::DirectMl,
+            HardwareTier::HighThroughput,
+        );
+        assert_eq!(config.provider, "directml");
+        assert_eq!(config.num_threads, 1);
+        assert_eq!(config.batch_frames, 8);
     }
 
     #[test]

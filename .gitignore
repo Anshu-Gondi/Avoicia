@@ -57,8 +57,9 @@
 # ==============================================================================
 # Keep `sherpa_onnx_asr_model/Cargo.toml` and `sherpa_onnx_asr_model/src/`
 # tracked, while ignoring downloaded model archives, extracted model folders,
-# and model weight binaries. Keep `tokens.txt` and small `test_wavs/*.wav`
-# test fixtures unignored so token maps and sample audio stay intact in Git.
+# and model weight binaries. Keep token files (including `tokens.txt` and
+# `indicconformer-tokens.txt`) and small `test_wavs/*.wav` test fixtures
+# unignored so token maps and sample audio stay intact in Git.
 **/sherpa_onnx_asr_model/sherpa-onnx-*/
 **/sherpa_onnx_asr_model/dolphin/
 **/sherpa_onnx_asr_model/nemo-ctc/
@@ -74,6 +75,8 @@
 **/*.pth
 **/*.gguf
 !**/sherpa_onnx_asr_model/**/tokens.txt
+!**/sherpa_onnx_asr_model/**/*tokens*.txt
+!**/sherpa_onnx_asr_model/**/indicconformer-tokens.txt
 !**/sherpa_onnx_asr_model/**/test_wavs/*.wav
 
 # ==============================================================================

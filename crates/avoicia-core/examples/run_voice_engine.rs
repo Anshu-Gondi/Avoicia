@@ -11,16 +11,16 @@
 use std::error::Error;
 use std::f32::consts::TAU;
 
-use kinetib_voice::engine::{EngineConfig, EngineEventKind, VoiceEngine};
-use kinetib_voice::intent::{classify_intent, IntentResult};
-use kinetib_voice::prompt::{build_prompt_draft, DraftMode, PromptDraft};
-use kinetib_voice::threads::control_llm::{
+use avoicia_core::engine::{EngineConfig, EngineEventKind, VoiceEngine};
+use avoicia_core::intent::{classify_intent, IntentResult};
+use avoicia_core::prompt::{build_prompt_draft, DraftMode, PromptDraft};
+use avoicia_core::threads::control_llm::{
     control_llm_channel, LlmBackendError, LlmCompletion, LlmRequest, LlmRequestId,
 };
-use kinetib_voice::threads::ui_bridge::{
+use avoicia_core::threads::ui_bridge::{
     default_ui_bridge_channel, UiEvent, UiEventKind, UiEventPoll, UiText,
 };
-use kinetib_voice::transcript::{clean_transcript, CleanupPolicy, Transcript, TranscriptLanguage};
+use avoicia_core::transcript::{clean_transcript, CleanupPolicy, Transcript, TranscriptLanguage};
 
 const SAMPLE_RATE_HZ: usize = 16_000;
 const FRAME_SAMPLES: usize = 320;

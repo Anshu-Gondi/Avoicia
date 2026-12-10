@@ -1,0 +1,31 @@
+[package]
+name = "avoicia-packs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Modular .tar language pack verification, staged extraction, and atomic model swaps for Avoicia"
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+publish = false
+
+[dependencies]
+thiserror = { workspace = true }
+tracing = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tar = { workspace = true }
+blake3 = { workspace = true }
+sha2 = { workspace = true }
+hex = { workspace = true }
+tempfile = { workspace = true }
+
+[features]
+default = []
+native-integrity = ["dep:zakanto"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+zakanto = { workspace = true, optional = true }

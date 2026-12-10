@@ -1,21 +1,21 @@
 // examples/live_voice_e2e.rs
 // Captures live mic audio (or converts an input audio file) -> 16 kHz mono PCM 16-bit WAV,
 // streams PCM 16-bit chunks through a pre-allocated SPSC ring, runs C DSP + VQ via
-// `kinetib_voice::engine::VoiceEngine`, and runs streaming or offline ASR via
-// `kinetib_voice::asr::backend` (`asr-sherpa-onnx`) plus intent/prompt inspection.
+// `avoicia_core::engine::VoiceEngine`, and runs streaming or offline ASR via
+// `avoicia_core::asr::backend` (`asr-sherpa-onnx`) plus intent/prompt inspection.
 
 use anyhow::{bail, ensure, Context, Result};
 #[cfg(feature = "asr-sherpa-onnx")]
-use kinetib_voice::asr::backend::{
+use avoicia_core::asr::backend::{
     create_backend, AsrBackendConfig, AsrError, BackendTranscript, SherpaOfflineDolphinConfig,
     SherpaOfflineNemoCtcConfig, SherpaOnlineTransducerConfig, TranscriptKind, ASR_FRAME_SAMPLES,
     ASR_SAMPLE_RATE_HZ,
 };
-use kinetib_voice::engine::{EngineConfig, VoiceEngine};
-use kinetib_voice::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
-use kinetib_voice::intent::classify_intent;
-use kinetib_voice::prompt::build_prompt_draft;
-use kinetib_voice::transcript::{clean_transcript, CleanupPolicy, TranscriptLanguage};
+use avoicia_core::engine::{EngineConfig, VoiceEngine};
+use avoicia_core::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
+use avoicia_core::intent::classify_intent;
+use avoicia_core::prompt::build_prompt_draft;
+use avoicia_core::transcript::{clean_transcript, CleanupPolicy, TranscriptLanguage};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};

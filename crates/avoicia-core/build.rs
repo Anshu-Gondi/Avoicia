@@ -1,4 +1,4 @@
-//! FinTally Voice native build integration.
+//! Avoicia core native build integration.
 //!
 //! Responsibilities:
 //! - build the C23 core exactly once through its existing CMake project;
@@ -220,16 +220,25 @@ fn write_bindgen_wrapper(include_dir: &Path, ffi_dir: &Path, output: &Path) -> i
 fn main() {
     emit_environment_watchers();
 
+    let target = env::var("TARGET").expect("Cargo did not set TARGET");
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    if target_arch == "wasm32" {
+        return;
+    }
+
     let manifest_dir = PathBuf::from(
         env::var_os("CARGO_MANIFEST_DIR").expect("Cargo did not set CARGO_MANIFEST_DIR"),
     );
+    let workspace_root = manifest_dir
+        .parent()
+        .and_then(|p| p.parent())
+        .expect("crates/avoicia-core must sit two levels below the Avoicia workspace root");
     let out_dir = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo did not set OUT_DIR"));
-    let target = env::var("TARGET").expect("Cargo did not set TARGET");
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     let target_family = env::var("CARGO_CFG_TARGET_FAMILY").unwrap_or_default();
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
 
-    let core_dir = manifest_dir.join("c_core");
+    let core_dir = workspace_root.join("c_core");
     let include_dir = core_dir.join("include");
     let ffi_dir = core_dir.join("ffi");
     let cmake_file = core_dir.join("CMakeLists.txt");
@@ -239,7 +248,7 @@ fn main() {
     for required in [&cmake_file, &include_dir, &shim_source, &shim_header] {
         assert!(
             required.exists(),
-            "Required FinTally Voice native-build input is missing: {}",
+            "Required Avoicia native-build input is missing: {}",
             required.display()
         );
     }
@@ -307,14 +316,14 @@ fn main() {
     }
 
     println!(
-        "cargo:warning=Building FinTally Voice C core for target {target}; CMake IPO/LTO is OFF, SIMD dispatch is {}, platform components are {}, and native tests/benchmarks are OFF.",
+        "cargo:warning=Building Avoicia C core for target {target}; CMake IPO/LTO is OFF, SIMD dispatch is {}, platform components are {}, and native tests/benchmarks are OFF.",
         if enable_simd { "ON" } else { "OFF" },
         if enable_platform { "ON" } else { "OFF" },
     );
 
     let install_prefix = config.build();
     let archive = find_static_archive(&install_prefix, &target_env).unwrap_or_else(|error| {
-        panic!("Could not locate the FinTally Voice static library: {error}")
+        panic!("Could not locate the Avoicia static library: {error}")
     });
 
     // Compile only the FFI shim, not the C core itself. cc-rs emits link
@@ -370,7 +379,7 @@ fn main() {
         .generate()
         .unwrap_or_else(|error| {
             panic!(
-                "bindgen could not parse the FinTally Voice public C headers. Install libclang and verify the C headers/compiler standard. Original error: {error}"
+                "bindgen could not parse the Avoicia public C headers. Install libclang and verify the C headers/compiler standard. Original error: {error}"
             )
         });
 

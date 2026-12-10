@@ -1,12 +1,13 @@
-//! FinTally Voice codebook export.
+//! Avoicia codebook export.
 //!
 //! The canonical model is a versioned, little-endian FP32 `.fvcb` artifact.
 //! This module also emits:
 //! - a human-readable JSON manifest into the requested output directory;
 //! - generated C read-only tables under `c_core/include/codebooks` and
 //!   `c_core/src`, suitable for firmware/`.rodata` deployment;
-//! - the canonical artifact under `src/codebooks` plus a small Rust module
-//!   (`src/fin_voice_codebooks.rs`) exposing it through `include_bytes!`.
+//! - the canonical artifact under `crates/avoicia-core/src/codebooks` plus a
+//!   small Rust module (`crates/avoicia-core/src/fin_voice_codebooks.rs`)
+//!   exposing it through `include_bytes!`.
 //!
 //! Binary layout, version 1 (all integers and floats are little-endian):
 //!
@@ -56,7 +57,7 @@ const LANGUAGES: [LanguageId; EXPECTED_LANGUAGE_COUNT] =
     [LanguageId::En, LanguageId::Fr, LanguageId::Hi];
 
 /// Export a trained codebook set to the canonical `.fvcb` artifact and to the
-/// C/Rust integration paths in the FinTally Voice repository.
+/// C and `avoicia-core` Rust integration paths in the repository.
 ///
 /// This signature intentionally matches `main.rs`:
 /// `export::export_codebooks(&codebooks, &config.output_dir)`.
@@ -81,7 +82,8 @@ pub fn export_codebooks(codebooks: &CodebookSet, output_dir: &Path) -> Result<()
 
     let c_include_dir = project_root.join("c_core/include/codebooks");
     let c_source_dir = project_root.join("c_core/src");
-    let rust_codebook_dir = project_root.join("src/codebooks");
+    let rust_core_src_dir = project_root.join("crates/avoicia-core/src");
+    let rust_codebook_dir = rust_core_src_dir.join("codebooks");
 
     fs::create_dir_all(&c_include_dir).with_context(|| {
         format!(
@@ -97,7 +99,7 @@ pub fn export_codebooks(codebooks: &CodebookSet, output_dir: &Path) -> Result<()
     })?;
     fs::create_dir_all(&rust_codebook_dir).with_context(|| {
         format!(
-            "failed to create Rust codebook directory: {}",
+            "failed to create avoicia-core Rust codebook directory: {}",
             rust_codebook_dir.display()
         )
     })?;
@@ -120,7 +122,7 @@ pub fn export_codebooks(codebooks: &CodebookSet, output_dir: &Path) -> Result<()
         &artifact_bytes,
     )?;
     write_atomic(
-        &project_root.join("src/fin_voice_codebooks.rs"),
+        &rust_core_src_dir.join("fin_voice_codebooks.rs"),
         rust_module.as_bytes(),
     )?;
     write_atomic(&output_manifest, manifest.as_bytes())?;
@@ -132,7 +134,8 @@ pub fn export_codebooks(codebooks: &CodebookSet, output_dir: &Path) -> Result<()
         c_header = %c_include_dir.join("fin_voice_codebook_data.h").display(),
         c_source = %c_source_dir.join("generated_codebook_data.c").display(),
         rust_artifact = %rust_codebook_dir.join("fin_voice_codebooks.fvcb").display(),
-        "FinTally Voice codebooks exported"
+        rust_module = %rust_core_src_dir.join("fin_voice_codebooks.rs").display(),
+        "Avoicia codebooks exported"
     );
 
     Ok(())
@@ -140,7 +143,7 @@ pub fn export_codebooks(codebooks: &CodebookSet, output_dir: &Path) -> Result<()
 
 fn project_root() -> Result<PathBuf> {
     // CARGO_MANIFEST_DIR points at offline_builder/, so its parent is the
-    // repository root containing sibling c_core/ and src/ directories. This
+    // repository root containing sibling c_core/ and crates/avoicia-core/. This
     // deliberately avoids dependence on the shell's current working directory.
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let root = manifest_dir
@@ -153,9 +156,9 @@ fn project_root() -> Result<PathBuf> {
         root.display()
     );
     ensure!(
-        root.join("src").is_dir(),
-        "expected Rust runtime src/ alongside offline_builder at {}",
-        root.display()
+        root.join("crates/avoicia-core/src").is_dir(),
+        "expected avoicia-core runtime at {}",
+        root.join("crates/avoicia-core/src").display()
     );
 
     Ok(root.to_path_buf())
@@ -453,8 +456,10 @@ fn render_c_header(set: &CodebookSet) -> Result<String> {
          extern const float fin_voice_en_centroids[FIN_VOICE_CODEBOOK_EN_CENTROID_COUNT][FIN_VOICE_FEATURE_DIMENSION];\n\
          extern const float fin_voice_fr_centroids[FIN_VOICE_CODEBOOK_FR_CENTROID_COUNT][FIN_VOICE_FEATURE_DIMENSION];\n\
          extern const float fin_voice_hi_centroids[FIN_VOICE_CODEBOOK_HI_CENTROID_COUNT][FIN_VOICE_FEATURE_DIMENSION];\n\
-         extern const FinVoiceCodebookView fin_voice_codebooks[FIN_VOICE_CODEBOOK_LANGUAGE_COUNT];\n\n\
-         #ifdef __cplusplus\n\
+         extern const FinVoiceCodebookView fin_voice_codebooks[FIN_VOICE_CODEBOOK_LANGUAGE_COUNT];\n\n",
+    );
+    out.push_str(
+        "#ifdef __cplusplus\n\
          }\n\
          #endif\n\
          #endif /* FIN_VOICE_CODEBOOK_DATA_H */\n",
@@ -552,11 +557,11 @@ fn write_float_vector(out: &mut String, values: &[f32], indent: &str) -> Result<
 fn render_rust_module(schema_version: u32) -> String {
     format!(
         "//! Generated by offline_builder/src/export.rs. Do not edit by hand.\n\
-         //! Add `pub mod fin_voice_codebooks;` to `src/lib.rs` to expose this module.\n\n\
+         //! Add `pub mod fin_voice_codebooks;` to `crates/avoicia-core/src/lib.rs` to expose this module.\n\n\
          pub const FIN_VOICE_CODEBOOK_FORMAT_VERSION: u32 = {CODEBOOK_FORMAT_VERSION};\n\
          pub const FIN_VOICE_CODEBOOK_SCHEMA_VERSION: u32 = {schema_version};\n\
          pub const FIN_VOICE_CODEBOOK_FEATURE_SCHEMA_VERSION: u32 = {FEATURE_SCHEMA_VERSION};\n\
-         /// Canonical FP32 codebook artifact, embedded into the Rust runtime binary.\n\
+         /// Canonical FP32 codebook artifact, embedded into `avoicia-core`.\n\
          pub static FIN_VOICE_CODEBOOK_FVCB: &[u8] =\n\
              include_bytes!(\"codebooks/fin_voice_codebooks.fvcb\");\n"
     )
@@ -565,7 +570,7 @@ fn render_rust_module(schema_version: u32) -> String {
 fn render_manifest(set: &CodebookSet, payload_crc32: u32) -> String {
     let mut out = String::new();
     let _ = writeln!(out, "{{");
-    let _ = writeln!(out, "  \"artifact\": \"FinTally Voice Codebook\",");
+    let _ = writeln!(out, "  \"artifact\": \"Avoicia Voice Codebook\",");
     let _ = writeln!(out, "  \"format\": \"FVCB\",");
     let _ = writeln!(out, "  \"format_version\": {CODEBOOK_FORMAT_VERSION},");
     let _ = writeln!(
