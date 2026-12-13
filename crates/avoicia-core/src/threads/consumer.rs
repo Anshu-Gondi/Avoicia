@@ -14,12 +14,12 @@ use crate::engine::{
     EngineConfig, EngineError, EngineEvent, EngineEventKind, EngineState, VoiceEngine,
 };
 
+use super::DEFAULT_AUDIO_FRAME_QUEUE_CAPACITY;
 use super::affinity::{CpuAffinityPlan, CpuWorkerSlot, WorkerStartError};
 use super::producer::{
-    constrain_engine_config_to_queue, AudioBudgetError, PcmFrame, DEFAULT_TOTAL_WORKING_SET_BYTES,
+    AudioBudgetError, DEFAULT_TOTAL_WORKING_SET_BYTES, PcmFrame, constrain_engine_config_to_queue,
 };
 use super::spsc::SpscConsumer;
-use super::DEFAULT_AUDIO_FRAME_QUEUE_CAPACITY;
 
 const SPINS_BEFORE_YIELD: usize = 64;
 

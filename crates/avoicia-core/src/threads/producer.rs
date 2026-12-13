@@ -6,10 +6,10 @@
 
 use core::fmt;
 
+use super::DEFAULT_AUDIO_FRAME_QUEUE_CAPACITY;
 use super::consumer::AudioFrameConsumer;
 pub use super::spsc::SpscConfigError;
-use super::spsc::{bounded_spsc, SpscProducer, SpscPushError};
-use super::DEFAULT_AUDIO_FRAME_QUEUE_CAPACITY;
+use super::spsc::{SpscProducer, SpscPushError, bounded_spsc};
 
 /// Canonical runtime frame: 16 kHz * 20 ms, mono PCM16 = 320 samples.
 pub const PCM_FRAME_SAMPLES: usize = 320;
@@ -162,8 +162,8 @@ impl<const N: usize> AudioFrameProducer<N> {
 
 /// Construct the PCM-frame SPSC channel. `N` must be a power of two and at
 /// least 2. Capacity is the number of usable frames (no sentinel slot).
-pub fn audio_frame_channel<const N: usize>(
-) -> Result<(AudioFrameProducer<N>, AudioFrameConsumer<N>), SpscConfigError> {
+pub fn audio_frame_channel<const N: usize>()
+-> Result<(AudioFrameProducer<N>, AudioFrameConsumer<N>), SpscConfigError> {
     let (producer, consumer) = bounded_spsc::<PcmFrame, N>()?;
     Ok((
         AudioFrameProducer {
@@ -227,7 +227,10 @@ impl fmt::Display for AudioBudgetError {
         match self {
             Self::ZeroEngineBudget => f.write_str("engine working-set budget must be non-zero"),
             Self::SizeOverflow => f.write_str("audio queue memory estimate overflowed usize"),
-            Self::QueueExceedsBudget { queue_bytes_with_slack, total_budget_bytes } => write!(
+            Self::QueueExceedsBudget {
+                queue_bytes_with_slack,
+                total_budget_bytes,
+            } => write!(
                 f,
                 "audio ingress queue needs {queue_bytes_with_slack} bytes including slack, over total budget {total_budget_bytes}"
             ),

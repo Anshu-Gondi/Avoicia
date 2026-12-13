@@ -20,7 +20,7 @@ use std::path::{Component, Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use hound::{SampleFormat, WavReader};
 use tracing::{info, warn};
 use walkdir::WalkDir;
@@ -941,7 +941,7 @@ fn ensure_directory(path: &Path, description: &str) -> Result<()> {
 
 #[cfg(test)]
 mod split_tests {
-    use super::{parse_source_split, stable_hash64, DataSplit};
+    use super::{DataSplit, parse_source_split, stable_hash64};
 
     #[test]
     fn source_split_aliases_are_normalized() {
@@ -963,7 +963,7 @@ mod split_tests {
 
     #[test]
     fn conflicting_source_splits_fall_back_to_one_stable_client_split() {
-        use super::{assign_effective_splits, DataSplit, DatasetKind, LanguageId, TrainingClip};
+        use super::{DataSplit, DatasetKind, LanguageId, TrainingClip, assign_effective_splits};
         use std::path::PathBuf;
 
         let make_clip = |split: Option<&str>, name: &str| TrainingClip {

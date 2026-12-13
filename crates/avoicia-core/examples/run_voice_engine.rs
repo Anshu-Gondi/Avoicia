@@ -12,15 +12,15 @@ use std::error::Error;
 use std::f32::consts::TAU;
 
 use avoicia_core::engine::{EngineConfig, EngineEventKind, VoiceEngine};
-use avoicia_core::intent::{classify_intent, IntentResult};
-use avoicia_core::prompt::{build_prompt_draft, DraftMode, PromptDraft};
+use avoicia_core::intent::{IntentResult, classify_intent};
+use avoicia_core::prompt::{DraftMode, PromptDraft, build_prompt_draft};
 use avoicia_core::threads::control_llm::{
-    control_llm_channel, LlmBackendError, LlmCompletion, LlmRequest, LlmRequestId,
+    LlmBackendError, LlmCompletion, LlmRequest, LlmRequestId, control_llm_channel,
 };
 use avoicia_core::threads::ui_bridge::{
-    default_ui_bridge_channel, UiEvent, UiEventKind, UiEventPoll, UiText,
+    UiEvent, UiEventKind, UiEventPoll, UiText, default_ui_bridge_channel,
 };
-use avoicia_core::transcript::{clean_transcript, CleanupPolicy, Transcript, TranscriptLanguage};
+use avoicia_core::transcript::{CleanupPolicy, Transcript, TranscriptLanguage, clean_transcript};
 
 const SAMPLE_RATE_HZ: usize = 16_000;
 const FRAME_SAMPLES: usize = 320;

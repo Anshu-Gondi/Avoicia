@@ -8,11 +8,11 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use tracing::warn;
 
 use crate::dataset::DataSplit;
-use crate::features::{FeatureSets, FeatureVector, FEATURE_DIMENSION};
+use crate::features::{FEATURE_DIMENSION, FeatureSets, FeatureVector};
 use crate::kmeans::{Codebook, CodebookSet};
 
 const REPORT_FILE_NAME: &str = "validation_report.md";
@@ -441,9 +441,7 @@ fn write_report_file(report: &ValidationReport, path: &Path) -> Result<()> {
             writeln!(
                 writer,
                 "- **{}**: K-means did not reach convergence within {} iterations (`lbg_splits = {}`).",
-                item.language,
-                item.iterations,
-                item.lbg_splits,
+                item.language, item.iterations, item.lbg_splits,
             )?;
         }
         if item.empty_validation_clusters > 0 {

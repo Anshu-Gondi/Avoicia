@@ -1,0 +1,130 @@
+import { Theme } from "theme.slint";
+
+export struct ModelItem {
+    id: string,
+    label: string,
+    lang: string,
+    mode: string,
+    size-label: string,
+    installed: bool,
+    enabled: bool,
+    downloading: bool,
+    progress: float,
+    status-text: string,
+}
+
+export component ModelManager inherits VerticalLayout {
+    in-out property <[ModelItem]> models: [];
+
+    callback request-model-download(string);
+    callback cancel-model-download(string);
+    callback toggle-model-active(string);
+
+    spacing: 10px;
+    vertical-stretch: 1;
+
+    Text {
+        text: "Languages & Voice Packs";
+        color: Theme.tokens.text;
+        font-size: 15px;
+    }
+
+    Text {
+        text: "Active packs work offline on your device. Turn a pack off anytime if you don't want it running, or add a new language below.";
+        color: Theme.tokens.text-muted;
+        font-size: 12px;
+        wrap: word-wrap;
+    }
+
+    for item in root.models: Rectangle {
+        background: Theme.tokens.surface;
+        border-color: (item.installed && item.enabled) ? Theme.tokens.accent : Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+
+        VerticalLayout {
+            padding: 12px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                spacing: 10px;
+                alignment: space-between;
+
+                VerticalLayout {
+                    spacing: 3px;
+                    horizontal-stretch: 1;
+
+                    Text {
+                        text: item.label;
+                        color: Theme.tokens.text;
+                        font-size: 14px;
+                    }
+
+                    Text {
+                        text: item.installed
+                            ? (item.enabled
+                                ? ("Active for " + item.lang + " · " + item.size-label + " (tap to turn off)")
+                                : ("Inactive for " + item.lang + " · " + item.size-label + " (turned off)"))
+                            : (item.downloading
+                                ? ("Setting up (" + item.size-label + ") — " + item.status-text)
+                                : ("Not added yet (" + item.size-label + ") — tap Add to enable"));
+                        color: Theme.tokens.text-muted;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle {
+                    width: 112px;
+                    height: 36px;
+                    border-radius: Theme.tokens.radius;
+                    background: item.installed
+                        ? (item.enabled ? Theme.tokens.surface-alt : #64748b26)
+                        : (item.downloading ? #dc262622 : Theme.tokens.accent);
+                    border-color: item.installed
+                        ? (item.enabled ? Theme.tokens.accent : Theme.tokens.border)
+                        : (item.downloading ? #dc2626 : Theme.tokens.accent);
+                    border-width: 1px;
+
+                    Text {
+                        text: item.installed
+                            ? (item.enabled ? "Active" : "Inactive")
+                            : (item.downloading ? "Cancel" : "Add Pack");
+                        color: item.installed
+                            ? (item.enabled ? Theme.tokens.accent : Theme.tokens.text-muted)
+                            : (item.downloading ? #ef4444 : #ffffff);
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            if (item.installed) {
+                                root.toggle-model-active(item.id);
+                            } else if (!item.downloading) {
+                                root.request-model-download(item.id);
+                            } else {
+                                root.cancel-model-download(item.id);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Visual progress bar while setting up a pack
+            if item.downloading || item.progress > 0.0: Rectangle {
+                height: 6px;
+                border-radius: 3px;
+                background: Theme.tokens.surface-alt;
+
+                Rectangle {
+                    height: 6px;
+                    width: parent.width * max(0.0, min(1.0, item.progress));
+                    border-radius: 3px;
+                    background: Theme.tokens.accent;
+                }
+            }
+        }
+    }
+}

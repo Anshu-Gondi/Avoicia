@@ -8,13 +8,13 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use csv::{ReaderBuilder, StringRecord};
 use tracing::{info, warn};
 
 use super::{
-    build_unique_audio_index, sorted_files_with_extension, DataSplit, DatasetKind, LanguageId,
-    TrainingClip,
+    DataSplit, DatasetKind, LanguageId, TrainingClip, build_unique_audio_index,
+    sorted_files_with_extension,
 };
 
 #[derive(Debug, Clone)]
@@ -130,7 +130,9 @@ pub fn discover_hindi(raw_dir: &Path) -> Result<HindiDataset> {
         });
     }
 
-    bail!("found Hindi `validated.tsv` but could not resolve matching `clip_durations.tsv` and MP3 files")
+    bail!(
+        "found Hindi `validated.tsv` but could not resolve matching `clip_durations.tsv` and MP3 files"
+    )
 }
 
 /// Load audio/text pairs and keep their source split and speaker metadata.

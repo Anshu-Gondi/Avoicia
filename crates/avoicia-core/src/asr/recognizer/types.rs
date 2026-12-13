@@ -1,8 +1,8 @@
 //! Fixed-capacity messages, validation, queue sizing, and ASR runtime counters.
 
 use crate::asr::backend::{
-    AsrError, BackendTranscript, TranscriptKind, ASR_FRAME_SAMPLES, ASR_SAMPLE_RATE_HZ,
-    MAX_TRANSCRIPT_BYTES,
+    ASR_FRAME_SAMPLES, ASR_SAMPLE_RATE_HZ, AsrError, BackendTranscript, MAX_TRANSCRIPT_BYTES,
+    TranscriptKind,
 };
 use std::fmt;
 use std::mem::size_of;

@@ -1,0 +1,171 @@
+import { Theme, ThemeStyle } from "theme.slint";
+import { VoiceStage } from "voice_stage.slint";
+import { ModelItem, ModelManager } from "model_manager.slint";
+import { ActivityView } from "activity_view.slint";
+import "./fonts/NotoSansDevanagari-Regular.ttf";
+
+export { ModelItem }
+
+export component MainWindow inherits Window {
+    title: "Avoicia — Personal Voice";
+    min-width: 380px;
+    min-height: 560px;
+    background: Theme.tokens.bg;
+
+    in-out property <int> active-tab: 0; // 0: Voice, 1: Languages, 2: Activity
+    in-out property <string> selected-lang: "en";
+    in-out property <string> transport-mode: "IPC";
+    in-out property <bool> recording: false;
+    in-out property <string> transcript: "";
+    in-out property <string> intent-summary: "No intent yet";
+    in-out property <string> telemetry-summary: "RSS: -- MiB | HWM: -- MiB";
+    in-out property <[ModelItem]> models: [];
+
+    // Live responsiveness sample Y coordinates (viewbox-height: 40; smaller y = higher/faster response)
+    in-out property <float> p1-y: 26.0;
+    in-out property <float> p2-y: 22.0;
+    in-out property <float> p3-y: 24.0;
+    in-out property <float> p4-y: 16.0;
+    in-out property <float> p5-y: 19.0;
+    in-out property <float> p6-y: 14.0;
+    in-out property <int> sample-count: 0;
+
+    callback toggle-capture();
+    callback select-language(string);
+    callback request-model-download(string);
+    callback cancel-model-download(string);
+    callback toggle-model-active(string);
+    callback approve-intent();
+    callback reject-intent();
+    callback sample-responsiveness(float);
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 12px;
+
+        // Top bar: friendly title + theme switcher
+        HorizontalLayout {
+            spacing: 8px;
+            alignment: space-between;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Avoicia";
+                    color: Theme.tokens.text;
+                    font-size: 17px;
+                    vertical-alignment: center;
+                }
+                Rectangle {
+                    height: 22px;
+                    border-radius: 6px;
+                    background: Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+
+                    HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 8px;
+
+                        Text {
+                            text: root.transport-mode == "IPC" ? "Local Link" : "Connected";
+                            color: Theme.tokens.text-muted;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+
+            HorizontalLayout {
+                spacing: 5px;
+                for style-label in ["Dark", "Light", "Glass", "Neu", "Neon"]: Rectangle {
+                    background: Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+                    border-radius: Theme.tokens.radius;
+                    height: 28px;
+                    width: 48px;
+
+                    Text {
+                        text: style-label;
+                        color: Theme.tokens.text;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => {
+                            if (style-label == "Light") { Theme.active-style = ThemeStyle.light; }
+                            else if (style-label == "Glass") { Theme.active-style = ThemeStyle.glass; }
+                            else if (style-label == "Neu") { Theme.active-style = ThemeStyle.neumorphic; }
+                            else if (style-label == "Neon") { Theme.active-style = ThemeStyle.retro-neon; }
+                            else { Theme.active-style = ThemeStyle.dark; }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Friendly navigation tabs
+        HorizontalLayout {
+            spacing: 8px;
+            for idx in [0, 1, 2]: Rectangle {
+                height: 34px;
+                horizontal-stretch: 1;
+                border-radius: Theme.tokens.radius;
+                background: root.active-tab == idx ? Theme.tokens.accent : Theme.tokens.surface;
+                border-color: Theme.tokens.border;
+                border-width: 1px;
+
+                Text {
+                    text: idx == 0 ? "Voice" : (idx == 1 ? "Languages" : "Activity");
+                    color: root.active-tab == idx ? #ffffff : Theme.tokens.text;
+                    font-size: 13px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.active-tab = idx; }
+                }
+            }
+        }
+
+        // Tab 0: Voice Stage (Listening / Processing / Output / Ask)
+        if root.active-tab == 0: VoiceStage {
+            selected-lang <=> root.selected-lang;
+            recording <=> root.recording;
+            transcript <=> root.transcript;
+            intent-summary <=> root.intent-summary;
+            toggle-capture => { root.toggle-capture(); }
+            select-language(lang) => { root.select-language(lang); }
+            approve-intent => { root.approve-intent(); }
+            reject-intent => { root.reject-intent(); }
+        }
+
+        // Tab 1: Languages & Voice Packs
+        if root.active-tab == 1: ModelManager {
+            models <=> root.models;
+            request-model-download(id) => { root.request-model-download(id); }
+            cancel-model-download(id) => { root.cancel-model-download(id); }
+            toggle-model-active(id) => { root.toggle-model-active(id); }
+        }
+
+        // Tab 2: Activity View
+        if root.active-tab == 2: ActivityView {
+            recording <=> root.recording;
+            transcript <=> root.transcript;
+            telemetry-summary <=> root.telemetry-summary;
+            is-active-tab: root.active-tab == 2;
+            p1-y <=> root.p1-y;
+            p2-y <=> root.p2-y;
+            p3-y <=> root.p3-y;
+            p4-y <=> root.p4-y;
+            p5-y <=> root.p5-y;
+            p6-y <=> root.p6-y;
+            sample-count <=> root.sample-count;
+        }
+    }
+}

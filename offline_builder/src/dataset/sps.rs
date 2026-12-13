@@ -9,13 +9,13 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use csv::{ReaderBuilder, StringRecord};
 use tracing::{info, warn};
 
 use super::{
-    build_unique_audio_index, sorted_files_with_extension, DataSplit, DatasetKind, LanguageId,
-    TrainingClip,
+    DataSplit, DatasetKind, LanguageId, TrainingClip, build_unique_audio_index,
+    sorted_files_with_extension,
 };
 
 #[derive(Debug, Clone)]

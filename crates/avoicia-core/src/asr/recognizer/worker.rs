@@ -2,9 +2,9 @@
 
 use super::types::*;
 use crate::asr::backend::{AsrBackend, AsrError, BackendTranscript};
-use crossbeam_channel::{select_biased, Receiver, SendTimeoutError, Sender};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crossbeam_channel::{Receiver, SendTimeoutError, Sender, select_biased};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tracing::{debug, error, warn};
 

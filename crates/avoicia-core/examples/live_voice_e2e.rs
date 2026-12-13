@@ -4,25 +4,25 @@
 // `avoicia_core::engine::VoiceEngine`, and runs streaming or offline ASR via
 // `avoicia_core::asr::backend` (`asr-sherpa-onnx`) plus intent/prompt inspection.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 #[cfg(feature = "asr-sherpa-onnx")]
 use avoicia_core::asr::backend::{
-    create_backend, AsrBackendConfig, AsrError, BackendTranscript, SherpaOfflineDolphinConfig,
-    SherpaOfflineNemoCtcConfig, SherpaOnlineTransducerConfig, TranscriptKind, ASR_FRAME_SAMPLES,
-    ASR_SAMPLE_RATE_HZ,
+    ASR_FRAME_SAMPLES, ASR_SAMPLE_RATE_HZ, AsrBackendConfig, AsrError, BackendTranscript,
+    SherpaOfflineDolphinConfig, SherpaOfflineNemoCtcConfig, SherpaOnlineTransducerConfig,
+    TranscriptKind, create_backend,
 };
 use avoicia_core::engine::{EngineConfig, VoiceEngine};
 use avoicia_core::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
 use avoicia_core::intent::classify_intent;
 use avoicia_core::prompt::build_prompt_draft;
-use avoicia_core::transcript::{clean_transcript, CleanupPolicy, TranscriptLanguage};
+use avoicia_core::transcript::{CleanupPolicy, TranscriptLanguage, clean_transcript};
 use std::env;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -267,11 +267,7 @@ fn compute_frame_rms(pcm: &[i16]) -> f32 {
         sq_total += v * v;
     }
     let rms = (sq_total / (pcm.len() as f64)).sqrt() as f32;
-    if rms.is_finite() {
-        rms
-    } else {
-        0.0
-    }
+    if rms.is_finite() { rms } else { 0.0 }
 }
 
 #[cfg(feature = "asr-sherpa-onnx")]

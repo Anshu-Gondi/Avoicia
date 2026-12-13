@@ -15,14 +15,14 @@
 
 use std::path::Path;
 
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{Context, Result, anyhow, ensure};
 use hound::{SampleFormat, WavReader};
 use rayon::prelude::*;
 use tracing::{info, warn};
 
 use crate::dataset::{
-    DataSplit, DatasetKind, LanguageId, PreparedClip, PreparedDataset, CANONICAL_FEATURE_DIMENSION,
-    CANONICAL_SAMPLE_RATE_HZ,
+    CANONICAL_FEATURE_DIMENSION, CANONICAL_SAMPLE_RATE_HZ, DataSplit, DatasetKind, LanguageId,
+    PreparedClip, PreparedDataset,
 };
 
 mod ffi;

@@ -1,6 +1,6 @@
 //! Allocation-free decoding of fixed-size C event records.
 
-use super::{EngineError, EngineEventKind, FixedText, FEATURE_DIMENSION};
+use super::{EngineError, EngineEventKind, FEATURE_DIMENSION, FixedText};
 use crate::ffi;
 
 pub(super) fn decode_event_kind(

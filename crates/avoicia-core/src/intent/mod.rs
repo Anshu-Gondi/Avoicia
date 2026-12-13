@@ -8,6 +8,6 @@ mod rules;
 mod slots;
 
 pub use classify::{
-    classify_intent, ClassificationError, Currency, ExtractedSlots, IntentDecision, IntentKind,
-    IntentResult, MissingSlot, MissingSlots, TextSpan, MAX_INTENT_TEXT_BYTES, MIN_CONFIDENCE,
+    ClassificationError, Currency, ExtractedSlots, IntentDecision, IntentKind, IntentResult,
+    MAX_INTENT_TEXT_BYTES, MIN_CONFIDENCE, MissingSlot, MissingSlots, TextSpan, classify_intent,
 };

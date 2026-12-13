@@ -27,7 +27,7 @@ const _: () = {
 // but do not expose generated raw declarations as a public API.
 pub(crate) use raw::*;
 
-use core::mem::{size_of, MaybeUninit};
+use core::mem::{MaybeUninit, size_of};
 use std::{error::Error, fmt};
 
 /// Validated summary of the linked native library's ABI and audio contract.

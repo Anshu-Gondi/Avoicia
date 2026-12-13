@@ -18,11 +18,7 @@ const CORE_LIBRARY_BASENAME: &str = "kinetib_voice_core";
 const BINDINGS_FILE_NAME: &str = "fin_voice_bindings.rs";
 
 fn cmake_bool(value: bool) -> &'static str {
-    if value {
-        "ON"
-    } else {
-        "OFF"
-    }
+    if value { "ON" } else { "OFF" }
 }
 
 fn env_bool(name: &str, default: bool) -> bool {
@@ -322,9 +318,8 @@ fn main() {
     );
 
     let install_prefix = config.build();
-    let archive = find_static_archive(&install_prefix, &target_env).unwrap_or_else(|error| {
-        panic!("Could not locate the Avoicia static library: {error}")
-    });
+    let archive = find_static_archive(&install_prefix, &target_env)
+        .unwrap_or_else(|error| panic!("Could not locate the Avoicia static library: {error}"));
 
     // Compile only the FFI shim, not the C core itself. cc-rs emits link
     // metadata for the shim here; we emit the core archive afterwards, preserving

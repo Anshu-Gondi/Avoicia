@@ -1,0 +1,233 @@
+import { Theme } from "theme.slint";
+
+export component VoiceStage inherits VerticalLayout {
+    in-out property <string> selected-lang: "en";
+    in-out property <bool> recording: false;
+    in-out property <string> transcript: "";
+    in-out property <string> intent-summary: "";
+    in-out property <bool> auto-type-enabled: true;
+
+    callback toggle-capture();
+    callback select-language(string);
+    callback approve-intent();
+    callback reject-intent();
+
+    property <bool> is-processing: !root.recording && root.transcript != "" && root.transcript.starts-with("[");
+    property <bool> has-ask-prompt: root.intent-summary != "" &&
+        root.intent-summary != "No intent yet" &&
+        !root.intent-summary.starts-with("Approved") &&
+        !root.intent-summary.starts-with("Rejected");
+
+    property <string> stage-label: root.recording
+        ? "Listening"
+        : (root.is-processing
+            ? "Processing"
+            : (root.has-ask-prompt
+                ? "Ask"
+                : (root.transcript != "" ? "Output" : "Ready to listen")));
+
+    property <string> stage-hint: root.recording
+        ? "Speak naturally — tap Stop when you finish"
+        : (root.is-processing
+            ? "Turning your voice into clean text..."
+            : (root.has-ask-prompt
+                ? "Quick check before applying this action"
+                : (root.auto-type-enabled
+                    ? "Text appears here and types into your active field"
+                    : "Text appears here ready for you to use")));
+
+    spacing: 10px;
+    vertical-stretch: 1;
+
+    // Language choice in plain words
+    HorizontalLayout {
+        spacing: 8px;
+        alignment: space-between;
+
+        HorizontalLayout {
+            spacing: 8px;
+            for entry in [
+                { code: "en", name: "English" },
+                { code: "fr", name: "French" },
+                { code: "hi", name: "Hindi" }
+            ]: Rectangle {
+                height: 34px;
+                border-radius: Theme.tokens.radius;
+                background: root.selected-lang == entry.code ? Theme.tokens.accent : Theme.tokens.surface-alt;
+                border-color: root.selected-lang == entry.code ? Theme.tokens.accent : Theme.tokens.border;
+                border-width: 1px;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+
+                    Text {
+                        text: entry.name;
+                        color: root.selected-lang == entry.code ? #ffffff : Theme.tokens.text;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                TouchArea {
+                    clicked => {
+                        root.selected-lang = entry.code;
+                        root.select-language(entry.code);
+                    }
+                }
+            }
+        }
+
+        // Live flow badge: Listening / Processing / Output / Ask
+        Rectangle {
+            height: 34px;
+            border-radius: Theme.tokens.radius;
+            background: root.recording ? #dc262622 : (root.has-ask-prompt ? #d9770622 : Theme.tokens.surface-alt);
+            border-color: root.recording ? #dc2626 : (root.has-ask-prompt ? #d97706 : Theme.tokens.border);
+            border-width: 1px;
+
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 12px;
+
+                Text {
+                    text: root.stage-label;
+                    color: root.recording ? #ef4444 : (root.has-ask-prompt ? #f59e0b : Theme.tokens.accent);
+                    font-size: 12px;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+
+    // Output / Listening / Processing card
+    Rectangle {
+        background: Theme.tokens.surface;
+        border-color: root.recording ? #dc2626 : Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+        min-height: 130px;
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 8px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: root.recording ? "Listening now" : (root.is-processing ? "Processing your voice" : "Output");
+                    color: Theme.tokens.text-muted;
+                    font-size: 12px;
+                }
+                Text {
+                    text: root.stage-hint;
+                    color: Theme.tokens.text-muted;
+                    font-size: 11px;
+                }
+            }
+
+            Text {
+                text: root.transcript == ""
+                    ? "Tap Start Speaking below, say what you mean, and it will show up right here."
+                    : root.transcript;
+                font-family: (root.selected-lang == "hi" && root.transcript != "") ? "Noto Sans Devanagari" : "";
+                color: root.transcript == "" ? Theme.tokens.text-muted : Theme.tokens.text;
+                font-size: 15px;
+                wrap: word-wrap;
+                vertical-stretch: 1;
+            }
+        }
+    }
+
+    // "Ask" card: shown only when a confirmation question needs the user's answer
+    if root.has-ask-prompt: Rectangle {
+        background: Theme.tokens.surface;
+        border-color: #d97706;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            Text {
+                text: "Ask — Would you like me to go ahead?";
+                color: Theme.tokens.text;
+                font-size: 14px;
+            }
+
+            Text {
+                text: root.intent-summary;
+                font-family: root.selected-lang == "hi" ? "Noto Sans Devanagari" : "";
+                color: Theme.tokens.text-muted;
+                font-size: 13px;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 10px;
+
+                Rectangle {
+                    height: 38px;
+                    horizontal-stretch: 1;
+                    border-radius: Theme.tokens.radius;
+                    background: #16a34a;
+
+                    Text {
+                        text: "Yes, do it";
+                        color: #ffffff;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.approve-intent(); }
+                    }
+                }
+
+                Rectangle {
+                    height: 38px;
+                    horizontal-stretch: 1;
+                    border-radius: Theme.tokens.radius;
+                    background: Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+
+                    Text {
+                        text: "No, skip";
+                        color: Theme.tokens.text;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+
+                    TouchArea {
+                        clicked => { root.reject-intent(); }
+                    }
+                }
+            }
+        }
+    }
+
+    // Primary personal action button
+    Rectangle {
+        height: 48px;
+        border-radius: Theme.tokens.radius;
+        background: root.recording ? #dc2626 : Theme.tokens.accent;
+
+        Text {
+            text: root.recording ? "Stop & Insert Text" : "Start Speaking";
+            color: #ffffff;
+            font-size: 15px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => { root.toggle-capture(); }
+        }
+    }
+}

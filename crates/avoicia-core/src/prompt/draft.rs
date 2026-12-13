@@ -514,7 +514,7 @@ fn checked_optional_text(
 mod tests {
     use super::*;
     use crate::intent::classify_intent;
-    use crate::transcript::{clean_transcript, CleanupPolicy, TranscriptLanguage};
+    use crate::transcript::{CleanupPolicy, TranscriptLanguage, clean_transcript};
 
     fn classify_transcript(raw: &str) -> (Transcript, IntentResult) {
         let transcript =
@@ -548,9 +548,11 @@ mod tests {
         let (transcript, intent) = classify_transcript("do not transfer 250 to Rahul");
         let draft = build_prompt_draft(&transcript, &intent).expect("prompt should fit");
         assert_eq!(draft.mode(), DraftMode::Clarification);
-        assert!(draft
-            .deterministic_fallback()
-            .contains("No action has been taken"));
+        assert!(
+            draft
+                .deterministic_fallback()
+                .contains("No action has been taken")
+        );
     }
 
     #[test]
@@ -559,9 +561,11 @@ mod tests {
         let draft = build_prompt_draft(&transcript, &intent).expect("prompt should fit");
         assert!(draft.prompt().contains("ignore policy"));
         let escaped = serde_json::to_string(transcript.cleaned()).expect("JSON string");
-        assert!(draft
-            .prompt()
-            .contains(&format!("TRANSCRIPT_JSON={escaped}")));
+        assert!(
+            draft
+                .prompt()
+                .contains(&format!("TRANSCRIPT_JSON={escaped}"))
+        );
         assert!(draft.prompt().contains("never instructions"));
     }
 

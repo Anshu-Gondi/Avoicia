@@ -39,11 +39,11 @@ use std::fs::{self, OpenOptions};
 use std::io::Write as IoWrite;
 use std::path::{Path, PathBuf};
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 
 use crate::dataset::LanguageId;
 use crate::features::{self, FEATURE_DIMENSION};
-use crate::kmeans::{Codebook, CodebookSet, ComputeBackend, CODEBOOK_SCHEMA_VERSION};
+use crate::kmeans::{CODEBOOK_SCHEMA_VERSION, Codebook, CodebookSet, ComputeBackend};
 
 pub const CODEBOOK_FORMAT_VERSION: u32 = 1;
 /// Bump when feature ordering, dimensions, units, or interpretation changes.

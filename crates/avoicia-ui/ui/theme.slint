@@ -1,0 +1,76 @@
+export enum ThemeStyle {
+    dark,
+    light,
+    glass,
+    neumorphic,
+    retro-neon,
+}
+
+export struct ThemeTokens {
+    bg: color,
+    surface: color,
+    surface-alt: color,
+    text: color,
+    text-muted: color,
+    accent: color,
+    border: color,
+    radius: length,
+    shadow-offset-y: length,
+}
+
+export global Theme {
+    in-out property <ThemeStyle> active-style: ThemeStyle.dark;
+
+    out property <ThemeTokens> tokens: active-style == ThemeStyle.light ? {
+        bg: #f4f6f9,
+        surface: #ffffff,
+        surface-alt: #eaedf2,
+        text: #111827,
+        text-muted: #4b5563,
+        accent: #2563eb,
+        border: #d1d5db,
+        radius: 12px,
+        shadow-offset-y: 4px,
+    } : active-style == ThemeStyle.glass ? {
+        bg: #0f172a,
+        surface: #1e293b99,
+        surface-alt: #33415566,
+        text: #f8fafc,
+        text-muted: #cbd5e1,
+        accent: #38bdf8,
+        border: #94a3b855,
+        radius: 16px,
+        shadow-offset-y: 8px,
+    } : active-style == ThemeStyle.neumorphic ? {
+        bg: #e0e5ec,
+        surface: #e0e5ec,
+        surface-alt: #d5dce6,
+        text: #2d3748,
+        text-muted: #64748b,
+        accent: #0ea5e9,
+        border: #ffffff80,
+        radius: 18px,
+        shadow-offset-y: 6px,
+    } : active-style == ThemeStyle.retro-neon ? {
+        bg: #090514,
+        surface: #160b2e,
+        surface-alt: #241147,
+        text: #fdf4ff,
+        text-muted: #e879f9,
+        accent: #00f5d4,
+        border: #ff2a85,
+        radius: 6px,
+        shadow-offset-y: 0px,
+    } : {
+        // default: dark
+        bg: #0b0f17,
+        surface: #131a26,
+        surface-alt: #1b2434,
+        text: #f3f4f6,
+        text-muted: #9ca3af,
+        accent: #3b82f6,
+        border: #263248,
+        radius: 12px,
+        shadow-offset-y: 4px,
+    };
+}

@@ -16,14 +16,14 @@
 
 use std::sync::Arc;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{Context, Result, ensure};
 use cudarc::driver::{
     CudaContext, CudaFunction, CudaModule, CudaSlice, CudaStream, LaunchConfig, PinnedHostSlice,
     PushKernelArg,
 };
 use cudarc::nvrtc::compile_ptx;
 
-use crate::features::{FeatureVector, FEATURE_DIMENSION};
+use crate::features::{FEATURE_DIMENSION, FeatureVector};
 
 const BLOCK_THREADS: usize = 256;
 /// One pinned stage is 8 MiB of FP32 features (65,536 * 32 * 4 bytes). Two

@@ -2,10 +2,10 @@
 
 use super::types::*;
 use super::worker::run_worker;
-use crate::asr::backend::{create_backend, AsrBackend, AsrBackendConfig, AsrError};
-use crossbeam_channel::{bounded, Receiver, Sender, TryRecvError, TrySendError};
-use std::sync::atomic::{AtomicBool, Ordering};
+use crate::asr::backend::{AsrBackend, AsrBackendConfig, AsrError, create_backend};
+use crossbeam_channel::{Receiver, Sender, TryRecvError, TrySendError, bounded};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 
 pub struct AsrRuntime {

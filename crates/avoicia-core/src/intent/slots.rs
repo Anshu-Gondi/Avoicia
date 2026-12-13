@@ -2,8 +2,8 @@
 //! All extracted values are bounded spans into the caller-owned source string.
 
 use super::classify::{
-    find_phrase, is_word_char, skip_whitespace, Currency, ExtractedSlots, IntentKind, MissingSlot,
-    MissingSlots, TextSpan,
+    Currency, ExtractedSlots, IntentKind, MissingSlot, MissingSlots, TextSpan, find_phrase,
+    is_word_char, skip_whitespace,
 };
 use crate::transcript::TranscriptLanguage;
 

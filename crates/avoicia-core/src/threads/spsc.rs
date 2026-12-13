@@ -8,7 +8,7 @@
 
 use core::cell::UnsafeCell;
 use core::fmt;
-use core::mem::{size_of, MaybeUninit};
+use core::mem::{MaybeUninit, size_of};
 use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 
@@ -82,8 +82,8 @@ pub(crate) enum SpscPushError<T> {
 
 /// Create a bounded SPSC queue. Capacity must be a power of two; no sentinel
 /// slot is sacrificed, so the configured capacity is fully usable.
-pub(crate) fn bounded_spsc<T: Copy + Send + 'static, const N: usize>(
-) -> Result<(SpscProducer<T, N>, SpscConsumer<T, N>), SpscConfigError> {
+pub(crate) fn bounded_spsc<T: Copy + Send + 'static, const N: usize>()
+-> Result<(SpscProducer<T, N>, SpscConsumer<T, N>), SpscConfigError> {
     if N < 2 {
         return Err(SpscConfigError::CapacityTooSmall(N));
     }

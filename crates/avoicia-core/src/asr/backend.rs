@@ -517,7 +517,8 @@ struct SherpaOnlineTransducer {
 impl SherpaOnlineTransducer {
     fn create(config: SherpaOnlineTransducerConfig) -> Result<Self, AsrError> {
         config.validate()?;
-        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
+        let provider =
+            resolve_provider(config.compute_target, config.provider_override.as_deref())?;
 
         let mut recognizer_config = sherpa_onnx::OnlineRecognizerConfig::default();
         recognizer_config.model_config.transducer.encoder =
@@ -723,7 +724,8 @@ struct SherpaOfflineCtc {
 impl SherpaOfflineCtc {
     fn create_nemo_ctc(config: SherpaOfflineNemoCtcConfig) -> Result<Self, AsrError> {
         config.validate()?;
-        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
+        let provider =
+            resolve_provider(config.compute_target, config.provider_override.as_deref())?;
         Ok(Self {
             kind: OfflineModelKind::NemoCtc {
                 model: config.model,
@@ -745,7 +747,8 @@ impl SherpaOfflineCtc {
 
     fn create_dolphin(config: SherpaOfflineDolphinConfig) -> Result<Self, AsrError> {
         config.validate()?;
-        let provider = resolve_provider(config.compute_target, config.provider_override.as_deref())?;
+        let provider =
+            resolve_provider(config.compute_target, config.provider_override.as_deref())?;
         Ok(Self {
             kind: OfflineModelKind::Dolphin {
                 model: config.model,

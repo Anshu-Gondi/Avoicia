@@ -1,0 +1,221 @@
+import { Theme } from "theme.slint";
+
+export component ActivityView inherits VerticalLayout {
+    in-out property <bool> recording: false;
+    in-out property <string> transcript: "";
+    in-out property <string> telemetry-summary: "RSS: -- MiB | HWM: -- MiB";
+    in-out property <bool> is-active-tab: false;
+
+    // Live responsiveness sample Y coordinates (viewbox-height: 40; smaller y = higher/faster response)
+    in-out property <float> p1-y: 26.0;
+    in-out property <float> p2-y: 22.0;
+    in-out property <float> p3-y: 24.0;
+    in-out property <float> p4-y: 16.0;
+    in-out property <float> p5-y: 19.0;
+    in-out property <float> p6-y: 14.0;
+    in-out property <int> sample-count: 0;
+
+    // Simple visual meter ratios (0.0 to 1.0) derived for graphical bars
+    property <float> memory-bar-ratio: root.recording ? 0.68 : (root.transcript != "" ? 0.54 : 0.32);
+    property <float> flow-bar-ratio: root.recording ? 0.85 : (root.transcript != "" ? 1.0 : 0.15);
+
+    spacing: 12px;
+    vertical-stretch: 1;
+
+    // Live animation timer while recording and viewing the Activity tab
+    live-timer := Timer {
+        interval: 220ms;
+        running: root.recording && root.is-active-tab;
+        triggered => {
+            root.p1-y = root.p2-y;
+            root.p2-y = root.p3-y;
+            root.p3-y = root.p4-y;
+            root.p4-y = root.p5-y;
+            root.p5-y = root.p6-y;
+            root.p6-y = 10.0 + Math.mod(root.sample-count * 7 + 11, 20);
+            root.sample-count += 1;
+        }
+    }
+
+    // 1. Flow pills: Listen -> Process -> Output -> Ask
+    Rectangle {
+        background: Theme.tokens.surface;
+        border-color: Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            Text {
+                text: "Voice Pipeline Activity";
+                color: Theme.tokens.text;
+                font-size: 14px;
+            }
+
+            Text {
+                text: root.recording
+                    ? "Listening to your microphone and preparing text"
+                    : (root.transcript != ""
+                        ? "Finished processing your latest voice input"
+                        : "Idle — ready whenever you start speaking");
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            HorizontalLayout {
+                spacing: 6px;
+                for step-name in ["Listen", "Process", "Output", "Ask"]: Rectangle {
+                    height: 28px;
+                    horizontal-stretch: 1;
+                    border-radius: 999px;
+                    background: ((step-name == "Listen" && root.recording) ||
+                                 (step-name == "Output" && !root.recording && root.transcript != ""))
+                        ? Theme.tokens.accent
+                        : Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+
+                    Text {
+                        text: step-name;
+                        color: ((step-name == "Listen" && root.recording) ||
+                                (step-name == "Output" && !root.recording && root.transcript != ""))
+                            ? #ffffff
+                            : Theme.tokens.text-muted;
+                        font-size: 11px;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            // Graphical activity bar
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.tokens.surface-alt;
+
+                Rectangle {
+                    height: 10px;
+                    width: parent.width * root.flow-bar-ratio;
+                    border-radius: 5px;
+                    background: root.recording ? #16a34a : Theme.tokens.accent;
+                }
+            }
+        }
+    }
+
+    // 2. Live responsiveness line graph
+    Rectangle {
+        background: Theme.tokens.surface;
+        border-color: Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Recent Responsiveness";
+                    color: Theme.tokens.text;
+                    font-size: 14px;
+                }
+                Text {
+                    text: root.recording ? "Live" : (root.sample-count > 0 ? "Updated" : "Steady");
+                    color: root.recording ? #16a34a : Theme.tokens.accent;
+                    font-size: 12px;
+                }
+            }
+
+            Rectangle {
+                height: 72px;
+                border-radius: 8px;
+                background: Theme.tokens.surface-alt;
+                border-color: Theme.tokens.border;
+                border-width: 1px;
+                clip: true;
+
+                Path {
+                    x: 0px;
+                    y: 0px;
+                    width: parent.width;
+                    height: parent.height;
+                    stroke: root.recording ? #16a34a : Theme.tokens.accent;
+                    stroke-width: 2.5px;
+                    fill: transparent;
+                    viewbox-width: 100;
+                    viewbox-height: 40;
+
+                    MoveTo { x: 4; y: root.p1-y; }
+                    LineTo { x: 23; y: root.p2-y; }
+                    LineTo { x: 42; y: root.p3-y; }
+                    LineTo { x: 61; y: root.p4-y; }
+                    LineTo { x: 80; y: root.p5-y; }
+                    LineTo { x: 96; y: root.p6-y; }
+                }
+            }
+
+            Text {
+                text: root.recording
+                    ? "Tracking live voice flow on your device..."
+                    : "Smooth local performance — stays right on your device.";
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    // 3. Soft memory comfort bar
+    Rectangle {
+        background: Theme.tokens.surface;
+        border-color: Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: space-between;
+                Text {
+                    text: "Device Memory Usage";
+                    color: Theme.tokens.text;
+                    font-size: 14px;
+                }
+                Text {
+                    text: root.recording ? "Active" : "Light";
+                    color: Theme.tokens.text-muted;
+                    font-size: 12px;
+                }
+            }
+
+            // Graphical memory bar
+            Rectangle {
+                height: 10px;
+                border-radius: 5px;
+                background: Theme.tokens.surface-alt;
+
+                Rectangle {
+                    height: 10px;
+                    width: parent.width * root.memory-bar-ratio;
+                    border-radius: 5px;
+                    background: Theme.tokens.accent;
+                }
+            }
+
+            Text {
+                text: root.telemetry-summary;
+                color: Theme.tokens.text-muted;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+        }
+    }
+}

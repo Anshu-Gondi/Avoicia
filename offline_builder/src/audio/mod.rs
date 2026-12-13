@@ -30,12 +30,12 @@ use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 use std::path::Path;
 
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use tracing::{info, warn};
 
 use crate::dataset::{
-    DatasetSelection, PreparedManifestRecord, CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE_HZ,
-    PREPARED_MANIFEST_SCHEMA_VERSION,
+    CANONICAL_CHANNELS, CANONICAL_SAMPLE_RATE_HZ, DatasetSelection,
+    PREPARED_MANIFEST_SCHEMA_VERSION, PreparedManifestRecord,
 };
 
 pub mod decoder;
@@ -218,7 +218,9 @@ pub fn prepare_dataset(
     if summary.files_written == 0 {
         drop(manifest_writer);
         let _ = fs::remove_file(&temporary_manifest_path);
-        bail!("audio preparation produced zero usable FP32 WAV files; refusing to publish an empty manifest");
+        bail!(
+            "audio preparation produced zero usable FP32 WAV files; refusing to publish an empty manifest"
+        );
     }
 
     manifest_writer

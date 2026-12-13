@@ -27,7 +27,7 @@ use types::{MAX_DSP_WORKING_SET_BYTES, MAX_EVENT_CAPACITY};
 use core::alloc::Layout;
 use core::convert::TryFrom;
 use core::marker::PhantomPinned;
-use core::mem::{size_of, MaybeUninit};
+use core::mem::{MaybeUninit, size_of};
 use core::pin::Pin;
 use core::ptr::NonNull;
 use std::alloc::{alloc_zeroed, dealloc};
@@ -704,28 +704,34 @@ mod tests {
 
     #[test]
     fn rejects_unbounded_or_zero_queue_configuration() {
-        assert!(EngineConfig {
-            event_capacity: 0,
-            ..EngineConfig::default()
-        }
-        .validate()
-        .is_err());
-        assert!(EngineConfig {
-            event_capacity: MAX_EVENT_CAPACITY + 1,
-            ..EngineConfig::default()
-        }
-        .validate()
-        .is_err());
+        assert!(
+            EngineConfig {
+                event_capacity: 0,
+                ..EngineConfig::default()
+            }
+            .validate()
+            .is_err()
+        );
+        assert!(
+            EngineConfig {
+                event_capacity: MAX_EVENT_CAPACITY + 1,
+                ..EngineConfig::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]
     fn rejects_working_set_budget_above_100_kib() {
-        assert!(EngineConfig {
-            working_set_budget_bytes: MAX_DSP_WORKING_SET_BYTES + 1,
-            ..EngineConfig::default()
-        }
-        .validate()
-        .is_err());
+        assert!(
+            EngineConfig {
+                working_set_budget_bytes: MAX_DSP_WORKING_SET_BYTES + 1,
+                ..EngineConfig::default()
+            }
+            .validate()
+            .is_err()
+        );
     }
 
     #[test]

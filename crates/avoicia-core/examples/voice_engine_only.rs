@@ -3,7 +3,7 @@
 // streams PCM 16-bit chunks through a pre-allocated SPSC ring, and runs C DSP + VQ via
 // `kinetib_voice::engine::VoiceEngine` without any ASR backend or text intent model.
 
-use anyhow::{bail, ensure, Context, Result};
+use anyhow::{Context, Result, bail, ensure};
 use avoicia_core::engine::{EngineConfig, VoiceEngine};
 use avoicia_core::fin_voice_codebooks::FIN_VOICE_CODEBOOK_FVCB;
 use std::env;
@@ -11,8 +11,8 @@ use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -256,11 +256,7 @@ fn compute_frame_rms(pcm: &[i16]) -> f32 {
         sq_total += v * v;
     }
     let rms = (sq_total / (pcm.len() as f64)).sqrt() as f32;
-    if rms.is_finite() {
-        rms
-    } else {
-        0.0
-    }
+    if rms.is_finite() { rms } else { 0.0 }
 }
 
 fn main() -> Result<()> {

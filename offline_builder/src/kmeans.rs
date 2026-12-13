@@ -25,14 +25,14 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::BinaryHeap;
 use std::ops::Range;
 
-use anyhow::{anyhow, ensure, Context, Result};
+use anyhow::{Context, Result, anyhow, ensure};
 use rayon::prelude::*;
 use tracing::info;
 #[cfg(feature = "cuda")]
 use tracing::warn;
 
 use crate::dataset::{DataSplit, LanguageId};
-use crate::features::{FeatureNormalization, FeatureSets, FeatureVector, FEATURE_DIMENSION};
+use crate::features::{FEATURE_DIMENSION, FeatureNormalization, FeatureSets, FeatureVector};
 
 #[cfg(feature = "cuda")]
 use crate::gpu::cuda_kmeans::CudaKMeans;
@@ -1229,11 +1229,13 @@ mod tests {
         assert_eq!(codebook.training_samples, 6);
         assert!(codebook.inertia.is_finite());
         assert!(codebook.inertia < 1.0);
-        assert!(codebook
-            .centroids
-            .iter()
-            .flatten()
-            .all(|value| value.is_finite()));
+        assert!(
+            codebook
+                .centroids
+                .iter()
+                .flatten()
+                .all(|value| value.is_finite())
+        );
     }
 
     #[test]
