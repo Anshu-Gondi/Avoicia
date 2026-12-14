@@ -1,0 +1,131 @@
+import { Theme } from "theme.slint";
+
+export component TermsView inherits VerticalLayout {
+    in-out property <bool> accepted: false;
+    in-out property <string> avoicia-docs-url: "https://github.com/Anshu-Gondi/Avoicia";
+    in-out property <string> zakanto-docs-url: "https://github.com/Anshu-Gondi/Zakanto";
+
+    callback accept-terms();
+    callback open-docs(string);
+
+    spacing: 12px;
+    vertical-stretch: 1;
+
+    Rectangle {
+        background: Theme.tokens.surface;
+        border-color: Theme.tokens.border;
+        border-width: 1px;
+        border-radius: Theme.tokens.radius;
+        vertical-stretch: 1;
+
+        VerticalLayout {
+            padding: 14px;
+            spacing: 10px;
+
+            Text {
+                text: "Terms & Conditions";
+                color: Theme.tokens.text;
+                font-size: 16px;
+            }
+
+            Text {
+                text: "Avoicia — Personal Local-First Voice Assistant";
+                color: Theme.tokens.accent;
+                font-size: 12px;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.tokens.border;
+            }
+
+            Text {
+                text: "1. Local Voice Processing: Audio capture and speech recognition run locally on your device. You control when speaking starts and stops.";
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "2. Microphone & OS Permissions: Avoicia accesses your microphone only after you start capture and your operating system grants audio input access.";
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "3. Device Integrity (Zakanto): Local device fingerprinting, key derivation, and runtime integrity checks run on-device to protect application state.";
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            Text {
+                text: "4. Bundled Assets & Open Licenses: Bundled fonts (such as Noto Sans Devanagari under SIL OFL), language packs, and Zakanto components follow their respective licenses.";
+                color: Theme.tokens.text-muted;
+                font-size: 12px;
+                wrap: word-wrap;
+            }
+
+            Rectangle {
+                height: 1px;
+                background: Theme.tokens.border;
+            }
+
+            Text {
+                text: "Repository Documentation";
+                color: Theme.tokens.text;
+                font-size: 13px;
+            }
+
+            Rectangle {
+                height: 22px;
+                Text {
+                    text: "Avoicia Docs: " + root.avoicia-docs-url;
+                    color: Theme.tokens.accent;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                TouchArea {
+                    clicked => { root.open-docs(root.avoicia-docs-url); }
+                }
+            }
+
+            Rectangle {
+                height: 22px;
+                Text {
+                    text: "Zakanto Docs: " + root.zakanto-docs-url;
+                    color: Theme.tokens.accent;
+                    font-size: 11px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                TouchArea {
+                    clicked => { root.open-docs(root.zakanto-docs-url); }
+                }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 44px;
+        border-radius: Theme.tokens.radius;
+        background: root.accepted ? #16a34a : Theme.tokens.accent;
+
+        Text {
+            text: root.accepted ? "Terms Accepted" : "I Agree to Terms & Conditions";
+            color: #ffffff;
+            font-size: 13px;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+
+        TouchArea {
+            clicked => {
+                root.accepted = true;
+                root.accept-terms();
+            }
+        }
+    }
+}

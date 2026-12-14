@@ -2,6 +2,8 @@ import { Theme, ThemeStyle } from "theme.slint";
 import { VoiceStage } from "voice_stage.slint";
 import { ModelItem, ModelManager } from "model_manager.slint";
 import { ActivityView } from "activity_view.slint";
+import { TermsView } from "terms_view.slint";
+import { LicenseView } from "license_view.slint";
 import "./fonts/NotoSansDevanagari-Regular.ttf";
 
 export { ModelItem }
@@ -12,7 +14,11 @@ export component MainWindow inherits Window {
     min-height: 560px;
     background: Theme.tokens.bg;
 
-    in-out property <int> active-tab: 0; // 0: Voice, 1: Languages, 2: Activity
+    in-out property <bool> terms-accepted: false;
+    in-out property <bool> is-licensed: false;
+    in-out property <bool> needs-recovery: false;
+    in-out property <string> license-status-text: "";
+    in-out property <int> active-tab: root.terms-accepted ? 0 : 3; // 0: Voice, 1: Languages, 2: Activity, 3: Terms
     in-out property <string> selected-lang: "en";
     in-out property <string> transport-mode: "IPC";
     in-out property <bool> recording: false;
@@ -38,6 +44,10 @@ export component MainWindow inherits Window {
     callback approve-intent();
     callback reject-intent();
     callback sample-responsiveness(float);
+    callback accept-terms();
+    callback open-docs(string);
+    callback recover-license();
+    callback deactivate-license();
 
     VerticalLayout {
         padding: 14px;
@@ -77,7 +87,7 @@ export component MainWindow inherits Window {
                 }
             }
 
-            HorizontalLayout {
+            if root.terms-accepted: HorizontalLayout {
                 spacing: 5px;
                 for style-label in ["Dark", "Light", "Glass", "Neu", "Neon"]: Rectangle {
                     background: Theme.tokens.surface-alt;
@@ -108,10 +118,19 @@ export component MainWindow inherits Window {
             }
         }
 
-        // Friendly navigation tabs
-        HorizontalLayout {
-            spacing: 8px;
-            for idx in [0, 1, 2]: Rectangle {
+        // Shown automatically only if license activation/recovery is required
+        if !root.is-licensed: LicenseView {
+            is-licensed: root.is-licensed;
+            needs-recovery: root.needs-recovery;
+            status-text: root.license-status-text;
+            recover-license => { root.recover-license(); }
+            deactivate-license => { root.deactivate-license(); }
+        }
+
+        // Friendly navigation tabs (unlocked after accepting Terms on first run)
+        if root.terms-accepted: HorizontalLayout {
+            spacing: 6px;
+            for idx in [0, 1, 2, 3]: Rectangle {
                 height: 34px;
                 horizontal-stretch: 1;
                 border-radius: Theme.tokens.radius;
@@ -120,9 +139,9 @@ export component MainWindow inherits Window {
                 border-width: 1px;
 
                 Text {
-                    text: idx == 0 ? "Voice" : (idx == 1 ? "Languages" : "Activity");
+                    text: idx == 0 ? "Voice" : (idx == 1 ? "Languages" : (idx == 2 ? "Activity" : "Terms"));
                     color: root.active-tab == idx ? #ffffff : Theme.tokens.text;
-                    font-size: 13px;
+                    font-size: 12px;
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
@@ -134,7 +153,7 @@ export component MainWindow inherits Window {
         }
 
         // Tab 0: Voice Stage (Listening / Processing / Output / Ask)
-        if root.active-tab == 0: VoiceStage {
+        if root.terms-accepted && root.active-tab == 0: VoiceStage {
             selected-lang <=> root.selected-lang;
             recording <=> root.recording;
             transcript <=> root.transcript;
@@ -146,7 +165,7 @@ export component MainWindow inherits Window {
         }
 
         // Tab 1: Languages & Voice Packs
-        if root.active-tab == 1: ModelManager {
+        if root.terms-accepted && root.active-tab == 1: ModelManager {
             models <=> root.models;
             request-model-download(id) => { root.request-model-download(id); }
             cancel-model-download(id) => { root.cancel-model-download(id); }
@@ -154,7 +173,7 @@ export component MainWindow inherits Window {
         }
 
         // Tab 2: Activity View
-        if root.active-tab == 2: ActivityView {
+        if root.terms-accepted && root.active-tab == 2: ActivityView {
             recording <=> root.recording;
             transcript <=> root.transcript;
             telemetry-summary <=> root.telemetry-summary;
@@ -166,6 +185,17 @@ export component MainWindow inherits Window {
             p5-y <=> root.p5-y;
             p6-y <=> root.p6-y;
             sample-count <=> root.sample-count;
+        }
+
+        // Tab 3 (or mandatory first-run gate): Terms & Conditions
+        if !root.terms-accepted || root.active-tab == 3: TermsView {
+            accepted <=> root.terms-accepted;
+            accept-terms => {
+                root.terms-accepted = true;
+                root.active-tab = 0;
+                root.accept-terms();
+            }
+            open-docs(url) => { root.open-docs(url); }
         }
     }
 }

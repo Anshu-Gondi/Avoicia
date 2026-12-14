@@ -1,0 +1,77 @@
+import { Theme } from "theme.slint";
+
+export component LicenseView inherits Rectangle {
+    in property <bool> is-licensed: false;
+    in property <bool> needs-recovery: false;
+    in property <string> status-text: "";
+
+    callback recover-license();
+    callback deactivate-license();
+
+    background: Theme.tokens.surface;
+    border-color: Theme.tokens.border;
+    border-width: 1px;
+    border-radius: Theme.tokens.radius;
+
+    VerticalLayout {
+        padding: 14px;
+        spacing: 10px;
+
+        Text {
+            text: root.is-licensed ? "License Active" : "License Status";
+            color: Theme.tokens.text;
+            font-size: 15px;
+        }
+
+        Text {
+            text: root.status-text;
+            color: Theme.tokens.text-muted;
+            font-size: 12px;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            spacing: 8px;
+
+            if root.needs-recovery: Rectangle {
+                height: 34px;
+                horizontal-stretch: 1;
+                border-radius: Theme.tokens.radius;
+                background: Theme.tokens.accent;
+
+                Text {
+                    text: "Recover Binding";
+                    color: #ffffff;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.recover-license(); }
+                }
+            }
+
+            if root.is-licensed: Rectangle {
+                height: 34px;
+                horizontal-stretch: 1;
+                border-radius: Theme.tokens.radius;
+                background: Theme.tokens.surface-alt;
+                border-color: Theme.tokens.border;
+                border-width: 1px;
+
+                Text {
+                    text: "Deactivate Device";
+                    color: Theme.tokens.text;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.deactivate-license(); }
+                }
+            }
+        }
+    }
+}
