@@ -1,4 +1,40 @@
-*.sh text eol=lf
+# Default: normalize all text files to LF in the repository.
+* text=auto eol=lf
+
+# Explicit per-type rules (kept for clarity; * text=auto already covers these).
 *.sh text eol=lf
 *.rs text eol=lf
 *.slint text eol=lf
+*.toml text eol=lf
+*.md text eol=lf
+*.json text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.c text eol=lf
+*.h text eol=lf
+*.cmake text eol=lf
+CMakeLists.txt text eol=lf
+
+# Windows-only script formats stay CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files: never touch line endings.
+*.onnx binary
+*.bin binary
+*.so binary
+*.so.* binary
+*.dylib binary
+*.dll binary
+*.exe binary
+*.fvcb binary
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.ttf binary
+*.wav binary
+*.tar binary
+*.tar.bz2 binary
+*.tar.gz binary
+*.zip binary
