@@ -38,7 +38,7 @@ export component ModelManager inherits VerticalLayout {
 
     for item in root.models: Rectangle {
         background: Theme.tokens.surface;
-        border-color: (item.installed && item.enabled) ? Theme.tokens.accent : Theme.tokens.border;
+        border-color: (item.installed && !item.downloading && item.enabled) ? Theme.tokens.accent : Theme.tokens.border;
         border-width: 1px;
         border-radius: Theme.tokens.radius;
 
@@ -61,12 +61,12 @@ export component ModelManager inherits VerticalLayout {
                     }
 
                     Text {
-                        text: item.installed
-                            ? (item.enabled
-                                ? ("Active for " + item.lang + " · " + item.size-label + " (tap to turn off)")
-                                : ("Inactive for " + item.lang + " · " + item.size-label + " (turned off)"))
-                            : (item.downloading
-                                ? ("Setting up (" + item.size-label + ") — " + item.status-text)
+                        text: item.downloading
+                            ? ("Setting up (" + item.size-label + ") — " + item.status-text + " · " + round(max(0.0, min(1.0, item.progress)) * 100.0) + "%")
+                            : (item.installed
+                                ? (item.enabled
+                                    ? ("Active for " + item.lang + " · " + item.size-label + " (tap to turn off)")
+                                    : ("Inactive for " + item.lang + " · " + item.size-label + " (turned off)"))
                                 : ("Not added yet (" + item.size-label + ") — tap Add to enable"));
                         color: Theme.tokens.text-muted;
                         font-size: 12px;
@@ -78,21 +78,29 @@ export component ModelManager inherits VerticalLayout {
                     width: 112px;
                     height: 36px;
                     border-radius: Theme.tokens.radius;
-                    background: item.installed
-                        ? (item.enabled ? Theme.tokens.surface-alt : #64748b26)
-                        : (item.downloading ? #dc262622 : Theme.tokens.accent);
-                    border-color: item.installed
-                        ? (item.enabled ? Theme.tokens.accent : Theme.tokens.border)
-                        : (item.downloading ? #dc2626 : Theme.tokens.accent);
+                    background: item.downloading
+                        ? #dc262622
+                        : (item.installed
+                            ? (item.enabled ? Theme.tokens.surface-alt : #64748b26)
+                            : Theme.tokens.accent);
+                    border-color: item.downloading
+                        ? #dc2626
+                        : (item.installed
+                            ? (item.enabled ? Theme.tokens.accent : Theme.tokens.border)
+                            : Theme.tokens.accent);
                     border-width: 1px;
 
                     Text {
-                        text: item.installed
-                            ? (item.enabled ? "Active" : "Inactive")
-                            : (item.downloading ? "Cancel" : "Add Pack");
-                        color: item.installed
-                            ? (item.enabled ? Theme.tokens.accent : Theme.tokens.text-muted)
-                            : (item.downloading ? #ef4444 : #ffffff);
+                        text: item.downloading
+                            ? "Cancel"
+                            : (item.installed
+                                ? (item.enabled ? "Active" : "Inactive")
+                                : "Add Pack");
+                        color: item.downloading
+                            ? #ef4444
+                            : (item.installed
+                                ? (item.enabled ? Theme.tokens.accent : Theme.tokens.text-muted)
+                                : #ffffff);
                         font-size: 13px;
                         horizontal-alignment: center;
                         vertical-alignment: center;
@@ -100,29 +108,42 @@ export component ModelManager inherits VerticalLayout {
 
                     TouchArea {
                         clicked => {
-                            if (item.installed) {
-                                root.toggle-model-active(item.id);
-                            } else if (!item.downloading) {
-                                root.request-model-download(item.id);
-                            } else {
+                            if (item.downloading) {
                                 root.cancel-model-download(item.id);
+                            } else if (item.installed) {
+                                root.toggle-model-active(item.id);
+                            } else {
+                                root.request-model-download(item.id);
                             }
                         }
                     }
                 }
             }
 
-            // Visual progress bar while setting up a pack
-            if item.downloading || item.progress > 0.0: Rectangle {
-                height: 6px;
-                border-radius: 3px;
-                background: Theme.tokens.surface-alt;
+            // Visual progress bar + exact percentage while setting up or making progress
+            if item.downloading || item.progress > 0.0: HorizontalLayout {
+                spacing: 8px;
+                alignment: center;
 
                 Rectangle {
                     height: 6px;
-                    width: parent.width * max(0.0, min(1.0, item.progress));
+                    horizontal-stretch: 1;
                     border-radius: 3px;
-                    background: Theme.tokens.accent;
+                    background: Theme.tokens.surface-alt;
+
+                    Rectangle {
+                        height: 6px;
+                        width: parent.width * max(0.0, min(1.0, item.progress));
+                        border-radius: 3px;
+                        background: Theme.tokens.accent;
+                    }
+                }
+
+                Text {
+                    text: round(max(0.0, min(1.0, item.progress)) * 100.0) + "%";
+                    color: Theme.tokens.text-muted;
+                    font-size: 11px;
+                    vertical-alignment: center;
                 }
             }
         }

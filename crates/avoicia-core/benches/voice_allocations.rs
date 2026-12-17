@@ -11,11 +11,11 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
-use kinetib_voice::engine::{EngineConfig, VoiceEngine};
-use kinetib_voice::intent::{classify_intent, MAX_INTENT_TEXT_BYTES};
-use kinetib_voice::prompt::build_prompt_draft;
-use kinetib_voice::transcript::{
-    clean_transcript, CleanupPolicy, Transcript, TranscriptLanguage, MAX_RAW_TRANSCRIPT_BYTES,
+use avoicia_core::engine::{EngineConfig, VoiceEngine};
+use avoicia_core::intent::{MAX_INTENT_TEXT_BYTES, classify_intent};
+use avoicia_core::prompt::build_prompt_draft;
+use avoicia_core::transcript::{
+    CleanupPolicy, MAX_RAW_TRANSCRIPT_BYTES, Transcript, TranscriptLanguage, clean_transcript,
 };
 
 const BENCH_FRAME_SAMPLES: usize = 320;
@@ -250,7 +250,10 @@ fn write_csv(path: &str, rows: &[ResultRow]) -> io::Result<()> {
         }
     }
     let mut file = fs::File::create(output_path)?;
-    writeln!(file, "name,ops,alloc_calls_per_op,requested_bytes_per_op,realloc_calls_per_op,dealloc_calls_per_op,peak_additional_live_bytes,live_delta_bytes_per_op")?;
+    writeln!(
+        file,
+        "name,ops,alloc_calls_per_op,requested_bytes_per_op,realloc_calls_per_op,dealloc_calls_per_op,peak_additional_live_bytes,live_delta_bytes_per_op"
+    )?;
     for row in rows.iter().filter(|r| r.ops > 0) {
         writeln!(
             file,
@@ -452,7 +455,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 frame_index = frame_index.wrapping_add(1);
             },
         ));
-        println!("MEMORY native_accounted_bytes={} native_budget_bytes={} native_alignment_slack_bytes={}", memory.total_accounted_bytes, memory.budget_bytes, memory.alignment_slack_bytes);
+        println!(
+            "MEMORY native_accounted_bytes={} native_budget_bytes={} native_alignment_slack_bytes={}",
+            memory.total_accounted_bytes, memory.budget_bytes, memory.alignment_slack_bytes
+        );
         engine.stop()?;
     }
 
@@ -507,7 +513,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 frame_index = frame_index.wrapping_add(1);
             },
         ));
-        println!("MEMORY saturated_native_accounted_bytes={} saturated_native_budget_bytes={} saturated_alignment_slack_bytes={}", memory.total_accounted_bytes, memory.budget_bytes, memory.alignment_slack_bytes);
+        println!(
+            "MEMORY saturated_native_accounted_bytes={} saturated_native_budget_bytes={} saturated_alignment_slack_bytes={}",
+            memory.total_accounted_bytes, memory.budget_bytes, memory.alignment_slack_bytes
+        );
         engine.shutdown();
     }
 

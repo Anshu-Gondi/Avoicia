@@ -1,17 +1,23 @@
+use bzip2::read::BzDecoder;
 use directories::ProjectDirs;
+use flate2::read::GzDecoder;
+use reqwest::StatusCode;
+use reqwest::blocking::Client;
 use serde::{Deserialize, Serialize};
-use std::fs;
+use sha2::{Digest, Sha256};
+use std::fs::{self, OpenOptions};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
+use tar::Archive;
 use thiserror::Error;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "native-integrity"))]
 use zakanto::{
     AlignedKey32, ZakantoError,
     license::{
-        LicensePayload, RecoveryAction, activate_or_shift_license_at,
-        deactivate_local_machine, recover_binding_from_stored_license_at,
-        verify_licensed_startup_at,
+        LicensePayload, RecoveryAction, activate_or_shift_license_at, deactivate_local_machine,
+        recover_binding_from_stored_license_at, verify_licensed_startup_at,
     },
 };
 
@@ -36,11 +42,26 @@ pub const AVOICIA_EMBEDDED_LICENSE: &[u8] = &[];
 #[derive(Debug, Error)]
 pub enum PackError {
     #[error("I/O error: {0}")]
-    Io(#[from] std::io::Error),
+    Io(#[from] io::Error),
     #[error("JSON error: {0}")]
     Json(#[from] serde_json::Error),
+    #[error("HTTP error: {0}")]
+    Http(#[from] reqwest::Error),
+    #[cfg(all(not(target_arch = "wasm32"), feature = "native-integrity"))]
     #[error("license or hardware verification failed: {0:?}")]
     Zakanto(ZakantoError),
+    #[error("license tier {actual} does not meet required tier {required} for model '{model_id}'")]
+    InsufficientTier {
+        model_id: &'static str,
+        required: u8,
+        actual: u8,
+    },
+    #[error("SHA-256 mismatch for {label}: expected {expected}, got {actual}")]
+    ChecksumMismatch {
+        label: String,
+        expected: String,
+        actual: String,
+    },
     #[error("invalid pack archive: {0}")]
     InvalidPack(String),
     #[error("configuration error: {0}")]
@@ -56,8 +77,21 @@ pub struct ModelDownloadSpec {
     pub kind: &'static str,
     pub min_tier: u8,
     pub url: &'static str,
+    pub sha256_hex: Option<&'static str>,
+    /// Override the installed file name for the primary asset. `None` keeps
+    /// the name derived from the URL.
+    pub dest_filename: Option<&'static str>,
     pub tokens_url: Option<&'static str>,
+    pub tokens_sha256_hex: Option<&'static str>,
+    /// Override the installed file name for the tokens asset.
+    pub tokens_dest_filename: Option<&'static str>,
     pub target_subdir: &'static str,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct DownloadProgress {
+    pub downloaded_bytes: u64,
+    pub total_bytes: Option<u64>,
 }
 
 /// On-demand download sources gated by license tier.
@@ -68,9 +102,13 @@ pub fn default_model_sources() -> Vec<ModelDownloadSpec> {
             lang: "en",
             kind: "streaming-transducer",
             min_tier: 1,
-            url: "https://huggingface.co/csukuangfj/sherpa-onnx-streaming-zipformer-en-2023-02-21/resolve/main/sherpa-onnx-streaming-zipformer-en-2023-02-21.tar.bz2",
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-streaming-zipformer-en-2023-06-26.tar.bz2",
+            sha256_hex: None,
+            dest_filename: None,
             tokens_url: None,
-            target_subdir: "sherpa-onnx-streaming-zipformer-en-2023-02-21",
+            tokens_sha256_hex: None,
+            tokens_dest_filename: None,
+            target_subdir: "sherpa-onnx-streaming-zipformer-en-2023-06-26",
         },
         ModelDownloadSpec {
             id: "zipformer-fr-streaming",
@@ -78,8 +116,25 @@ pub fn default_model_sources() -> Vec<ModelDownloadSpec> {
             kind: "streaming-transducer",
             min_tier: 1,
             url: "https://huggingface.co/shaojieli/sherpa-onnx-streaming-zipformer-fr-2023-04-14/resolve/main/sherpa-onnx-streaming-zipformer-fr-2023-04-14.tar.bz2",
+            sha256_hex: None,
+            dest_filename: None,
             tokens_url: None,
+            tokens_sha256_hex: None,
+            tokens_dest_filename: None,
             target_subdir: "sherpa-onnx-streaming-zipformer-fr-2023-04-14",
+        },
+        ModelDownloadSpec {
+            id: "dolphin-hi",
+            lang: "hi",
+            kind: "dolphin",
+            min_tier: 1,
+            url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02.tar.bz2",
+            sha256_hex: None,
+            dest_filename: None,   // tar archive; flatten handles the layout
+            tokens_url: None,      // tokens.txt is inside the archive
+            tokens_sha256_hex: None,
+            tokens_dest_filename: None,
+            target_subdir: "dolphin",
         },
         ModelDownloadSpec {
             id: "nemo-ctc-hi",
@@ -87,7 +142,13 @@ pub fn default_model_sources() -> Vec<ModelDownloadSpec> {
             kind: "nemo-ctc",
             min_tier: 1,
             url: "https://huggingface.co/udyogmandir/indicconformer-sherpa-onnx/resolve/main/hi/model.int8.onnx",
-            tokens_url: Some("https://huggingface.co/udyogmandir/indicconformer-sherpa-onnx/resolve/main/hi/tokens.txt"),
+            sha256_hex: None,
+            dest_filename: Some("indicconformer-hi.int8.onnx"),
+            tokens_url: Some(
+                "https://huggingface.co/udyogmandir/indicconformer-sherpa-onnx/resolve/main/hi/tokens.txt",
+            ),
+            tokens_sha256_hex: None,
+            tokens_dest_filename: Some("indicconformer-tokens.txt"),
             target_subdir: "nemo-ctc",
         },
     ]
@@ -105,6 +166,19 @@ pub fn default_product_state_dir() -> Result<PathBuf> {
     let proj_dirs = ProjectDirs::from("io", "Avoicia", "Avoicia")
         .ok_or_else(|| PackError::Config("unable to determine OS user data directory".into()))?;
     Ok(proj_dirs.data_local_dir().join("license"))
+}
+
+/// Resolves the standard OS directory where installed models are stored.
+///
+/// Honours `AVOICIA_MODEL_DIR` first so the UI, kernel, and CLI all resolve
+/// the same directory when it is set; falls back to the OS data dir.
+pub fn default_models_dir() -> Result<PathBuf> {
+    if let Some(dir) = std::env::var_os("AVOICIA_MODEL_DIR") {
+        return Ok(PathBuf::from(dir));
+    }
+    let proj_dirs = ProjectDirs::from("io", "Avoicia", "Avoicia")
+        .ok_or_else(|| PackError::Config("unable to determine OS user data directory".into()))?;
+    Ok(proj_dirs.data_local_dir().join("models"))
 }
 
 fn ensure_verifying_key_configured() -> Result<()> {
@@ -201,7 +275,144 @@ pub fn deactivate_product_machine(state_dir: &Path) -> Result<()> {
         .map_err(PackError::Zakanto)
 }
 
-/// Extracts a `.tar` pack into a staging directory and atomically swaps into `dest_dir`.
+pub fn sha256_file_hex(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = file.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        hasher.update(&buf[..n]);
+    }
+    Ok(format!("{:x}", hasher.finalize()))
+}
+
+fn verify_sha256_if_present(path: &Path, expected_opt: Option<&str>, label: &str) -> Result<()> {
+    if let Some(expected_raw) = expected_opt {
+        let actual = sha256_file_hex(path)?;
+        let expected = expected_raw.trim().to_ascii_lowercase();
+        if actual != expected {
+            return Err(PackError::ChecksumMismatch {
+                label: label.to_string(),
+                expected,
+                actual,
+            });
+        }
+    }
+    Ok(())
+}
+
+/// Downloads `url` to `dest_file`, resuming via HTTP `Range` if `<dest_file>.part` exists.
+pub fn download_with_resume<F>(
+    client: &Client,
+    url: &str,
+    dest_file: &Path,
+    mut on_progress: F,
+) -> Result<PathBuf>
+where
+    F: FnMut(DownloadProgress),
+{
+    if let Some(parent) = dest_file.parent() {
+        fs::create_dir_all(parent)?;
+    }
+
+    let part_path = PathBuf::from(format!("{}.part", dest_file.display()));
+    let mut existing_len: u64 = if part_path.exists() {
+        fs::metadata(&part_path)?.len()
+    } else {
+        0
+    };
+
+    let mut req = client.get(url);
+    if existing_len > 0 {
+        req = req.header(reqwest::header::RANGE, format!("bytes={existing_len}-"));
+    }
+
+    let mut resp = req.send()?;
+    if resp.status() == StatusCode::OK && existing_len > 0 {
+        existing_len = 0;
+        let _ = fs::remove_file(&part_path);
+    }
+    resp = resp.error_for_status()?;
+
+    let total_bytes = resp
+        .content_length()
+        .map(|len| existing_len.saturating_add(len));
+
+    let mut out = OpenOptions::new()
+        .create(true)
+        .append(existing_len > 0)
+        .write(true)
+        .truncate(existing_len == 0)
+        .open(&part_path)?;
+
+    let mut downloaded = existing_len;
+    on_progress(DownloadProgress {
+        downloaded_bytes: downloaded,
+        total_bytes,
+    });
+
+    let mut buf = [0u8; 64 * 1024];
+    loop {
+        let n = resp.read(&mut buf)?;
+        if n == 0 {
+            break;
+        }
+        out.write_all(&buf[..n])?;
+        downloaded += n as u64;
+        on_progress(DownloadProgress {
+            downloaded_bytes: downloaded,
+            total_bytes,
+        });
+    }
+    out.flush()?;
+    drop(out);
+
+    fs::rename(&part_path, dest_file)?;
+    Ok(dest_file.to_path_buf())
+}
+
+fn is_tar_archive_name(name: &str) -> bool {
+    name.ends_with(".tar")
+        || name.ends_with(".tar.bz2")
+        || name.ends_with(".tbz2")
+        || name.ends_with(".tar.gz")
+        || name.ends_with(".tgz")
+}
+
+/// If `dir` contains exactly one entry and that entry is a directory, move its
+/// contents up to `dir` and remove the now-empty subdirectory.
+///
+/// Sherpa archives extract to `<archive-name>/<files>`, but callers
+/// (`models.rs`, the kernel's `create_backend_for`) expect the files directly
+/// under the destination directory. This flattens that single level.
+/// No-op for any other layout.
+fn flatten_single_subdir(dir: &Path) -> io::Result<()> {
+    let entries: Vec<PathBuf> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok().map(|e| e.path()))
+        .collect();
+    if entries.len() != 1 || !entries[0].is_dir() {
+        return Ok(());
+    }
+    let inner = &entries[0];
+    for entry in fs::read_dir(inner)? {
+        let entry = entry?;
+        let from = entry.path();
+        let to = dir.join(entry.file_name());
+        if to.exists() {
+            // Name collision at the top level; leave the nesting in place
+            // rather than overwriting.
+            return Ok(());
+        }
+        fs::rename(&from, &to)?;
+    }
+    fs::remove_dir(inner)?;
+    Ok(())
+}
+
+/// Extracts a `.tar`, `.tar.bz2`, or `.tar.gz` pack into a staging directory and atomically swaps into `dest_dir`.
 pub fn install_tar_pack(tar_path: &Path, dest_dir: &Path) -> Result<PathBuf> {
     let parent = dest_dir
         .parent()
@@ -221,12 +432,155 @@ pub fn install_tar_pack(tar_path: &Path, dest_dir: &Path) -> Result<PathBuf> {
     fs::create_dir_all(&stage_dir)?;
 
     let file = fs::File::open(tar_path)?;
-    let mut archive = tar::Archive::new(file);
-    archive.unpack(&stage_dir)?;
+    let file_name = tar_path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+
+    let unpack_res: io::Result<()> =
+        if file_name.ends_with(".tar.bz2") || file_name.ends_with(".tbz2") {
+            let mut archive = Archive::new(BzDecoder::new(file));
+            archive.unpack(&stage_dir)
+        } else if file_name.ends_with(".tar.gz") || file_name.ends_with(".tgz") {
+            let mut archive = Archive::new(GzDecoder::new(file));
+            archive.unpack(&stage_dir)
+        } else if file_name.ends_with(".tar") {
+            let mut archive = Archive::new(file);
+            archive.unpack(&stage_dir)
+        } else {
+            let _ = fs::remove_dir_all(&stage_dir);
+            return Err(PackError::InvalidPack(format!(
+                "unsupported archive format for {file_name:?}"
+            )));
+        };
+
+    if let Err(err) = unpack_res {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(PackError::Io(err));
+    }
+
+    // Flatten a single top-level directory so the installed layout matches
+    // what `models.rs` and the kernel's `create_backend_for` expect.
+    if let Err(err) = flatten_single_subdir(&stage_dir) {
+        let _ = fs::remove_dir_all(&stage_dir);
+        return Err(PackError::Io(err));
+    }
 
     if dest_dir.exists() {
         fs::remove_dir_all(dest_dir)?;
     }
     fs::rename(&stage_dir, dest_dir)?;
     Ok(dest_dir.to_path_buf())
+}
+
+/// Checks `license_tier >= spec.min_tier`, downloads the model asset and optional `tokens_url`
+/// with resume support, verifies optional SHA-256 digests, and installs into `<models_dir>/<spec.target_subdir>`.
+pub fn download_and_install_model<F>(
+    client: &Client,
+    spec: &ModelDownloadSpec,
+    license_tier: u8,
+    models_dir: &Path,
+    cache_dir: &Path,
+    mut on_progress: F,
+) -> Result<PathBuf>
+where
+    F: FnMut(DownloadProgress),
+{
+    if license_tier < spec.min_tier {
+        return Err(PackError::InsufficientTier {
+            model_id: spec.id,
+            required: spec.min_tier,
+            actual: license_tier,
+        });
+    }
+
+    let dest_dir = models_dir.join(spec.target_subdir);
+    let primary_name = spec
+        .url
+        .rsplit('/')
+        .next()
+        .filter(|s| !s.is_empty())
+        .unwrap_or("model.bin");
+    let primary_cache_path = cache_dir.join(spec.id).join(primary_name);
+
+    download_with_resume(client, spec.url, &primary_cache_path, &mut on_progress)?;
+    verify_sha256_if_present(&primary_cache_path, spec.sha256_hex, spec.id)?;
+
+    let cached_tokens_path = if let Some(tokens_url) = spec.tokens_url {
+        let tokens_name = tokens_url
+            .rsplit('/')
+            .next()
+            .filter(|s| !s.is_empty())
+            .unwrap_or("tokens.txt");
+        let tokens_path = cache_dir.join(spec.id).join(tokens_name);
+        download_with_resume(client, tokens_url, &tokens_path, &mut on_progress)?;
+        verify_sha256_if_present(
+            &tokens_path,
+            spec.tokens_sha256_hex,
+            &format!("{}:tokens", spec.id),
+        )?;
+        Some((tokens_name, tokens_path))
+    } else {
+        None
+    };
+
+    // Installed file names: honour the spec overrides so a downloaded
+    // `model.int8.onnx` can land as `indicconformer-hi.int8.onnx`, matching
+    // what `models.rs` and the kernel's `create_backend_for` look for.
+    let primary_install_name: &str = spec.dest_filename.unwrap_or(primary_name);
+
+    if is_tar_archive_name(primary_name) {
+        // Archives extract their own files; `dest_filename` does not apply
+        // because the archive carries several files with their own names.
+        install_tar_pack(&primary_cache_path, &dest_dir)?;
+        if let Some((tokens_name, tokens_path)) = cached_tokens_path {
+            let tokens_install_name: &str =
+                spec.tokens_dest_filename.unwrap_or(tokens_name);
+            fs::copy(&tokens_path, dest_dir.join(tokens_install_name))?;
+        }
+    } else {
+        fs::create_dir_all(&dest_dir)?;
+        fs::copy(&primary_cache_path, dest_dir.join(primary_install_name))?;
+        if let Some((tokens_name, tokens_path)) = cached_tokens_path {
+            let tokens_install_name: &str =
+                spec.tokens_dest_filename.unwrap_or(tokens_name);
+            fs::copy(&tokens_path, dest_dir.join(tokens_install_name))?;
+        }
+    }
+
+    Ok(dest_dir)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn flatten_moves_single_subdir_contents_up() {
+        let tmp = std::env::temp_dir().join(format!("avoicia_flatten_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        let nested = tmp.join("archive-name");
+        fs::create_dir_all(&nested).unwrap();
+        fs::write(nested.join("encoder.onnx"), b"x").unwrap();
+        fs::write(nested.join("tokens.txt"), b"y").unwrap();
+
+        flatten_single_subdir(&tmp).unwrap();
+
+        assert!(tmp.join("encoder.onnx").is_file());
+        assert!(tmp.join("tokens.txt").is_file());
+        assert!(!nested.exists());
+        let _ = fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn flatten_is_noop_when_already_flat() {
+        let tmp = std::env::temp_dir().join(format!("avoicia_flatten_flat_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&tmp);
+        fs::create_dir_all(&tmp).unwrap();
+        fs::write(tmp.join("a.onnx"), b"x").unwrap();
+        fs::write(tmp.join("b.onnx"), b"y").unwrap();
+
+        flatten_single_subdir(&tmp).unwrap();
+
+        assert!(tmp.join("a.onnx").is_file());
+        assert!(tmp.join("b.onnx").is_file());
+        let _ = fs::remove_dir_all(&tmp);
+    }
 }

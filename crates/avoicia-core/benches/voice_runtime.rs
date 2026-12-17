@@ -12,11 +12,11 @@ use std::io::{self, Write};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use kinetib_voice::engine::{EngineConfig, VoiceEngine};
-use kinetib_voice::intent::{classify_intent, MAX_INTENT_TEXT_BYTES};
-use kinetib_voice::prompt::build_prompt_draft;
-use kinetib_voice::transcript::{
-    clean_transcript, CleanupPolicy, Transcript, TranscriptLanguage, MAX_RAW_TRANSCRIPT_BYTES,
+use avoicia_core::engine::{EngineConfig, VoiceEngine};
+use avoicia_core::intent::{MAX_INTENT_TEXT_BYTES, classify_intent};
+use avoicia_core::prompt::build_prompt_draft;
+use avoicia_core::transcript::{
+    CleanupPolicy, MAX_RAW_TRANSCRIPT_BYTES, Transcript, TranscriptLanguage, clean_transcript,
 };
 
 const BENCH_FRAME_SAMPLES: usize = 320;
@@ -115,7 +115,11 @@ fn print_result(result: &BenchResult) {
         result.p99_ns,
         result.min_ns,
         result.max_ns,
-        if result.mean_ns > 0.0 { 1_000_000_000.0 / result.mean_ns } else { 0.0 },
+        if result.mean_ns > 0.0 {
+            1_000_000_000.0 / result.mean_ns
+        } else {
+            0.0
+        },
     );
 }
 
@@ -469,11 +473,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 frame_index = frame_index.wrapping_add(1);
             },
         ));
-        println!("MEMORY native_accounted_bytes={} native_budget_bytes={} native_dsp_workspace_bytes={} native_pipeline_workspace_bytes={} native_event_storage_bytes={} native_text_storage_bytes={} native_context_bytes={} native_codebook_bytes={} native_frame_transient_bytes={} native_alignment_slack_bytes={}",
-            memory.total_accounted_bytes, memory.budget_bytes, memory.dsp_workspace_bytes,
-            memory.pipeline_workspace_bytes, memory.event_storage_bytes, memory.text_storage_bytes,
-            memory.native_context_bytes, memory.active_codebook_bytes, memory.one_frame_transient_bytes,
-            memory.alignment_slack_bytes);
+        println!(
+            "MEMORY native_accounted_bytes={} native_budget_bytes={} native_dsp_workspace_bytes={} native_pipeline_workspace_bytes={} native_event_storage_bytes={} native_text_storage_bytes={} native_context_bytes={} native_codebook_bytes={} native_frame_transient_bytes={} native_alignment_slack_bytes={}",
+            memory.total_accounted_bytes,
+            memory.budget_bytes,
+            memory.dsp_workspace_bytes,
+            memory.pipeline_workspace_bytes,
+            memory.event_storage_bytes,
+            memory.text_storage_bytes,
+            memory.native_context_bytes,
+            memory.active_codebook_bytes,
+            memory.one_frame_transient_bytes,
+            memory.alignment_slack_bytes
+        );
         native.stop()?;
     }
 
@@ -496,8 +508,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "saturated native DSP memory accounting exceeded the 100 KiB ceiling".into(),
             );
         }
-        println!("MEMORY saturated_native_accounted_bytes={} saturated_native_budget_bytes={} saturated_event_storage_bytes={} saturated_alignment_slack_bytes={}",
-            memory.total_accounted_bytes, memory.budget_bytes, memory.event_storage_bytes, memory.alignment_slack_bytes);
+        println!(
+            "MEMORY saturated_native_accounted_bytes={} saturated_native_budget_bytes={} saturated_event_storage_bytes={} saturated_alignment_slack_bytes={}",
+            memory.total_accounted_bytes,
+            memory.budget_bytes,
+            memory.event_storage_bytes,
+            memory.alignment_slack_bytes
+        );
         let mut frame = [0_i16; BENCH_FRAME_SAMPLES];
         for (index, sample) in frame.iter_mut().enumerate() {
             let phase = (index as f32) * std::f32::consts::TAU * 220.0 / abi.sample_rate_hz as f32;
@@ -535,10 +552,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
         ));
         let saturated_stats = saturated.stats();
-        println!("NATIVE_SATURATED stats_frames_processed={} stats_frames_published={} stats_event_publish_failures={} stats_events_popped={} stats_native_events_dropped={} saturated_queue_first_error_frame={}",
-            saturated_stats.frames_processed, saturated_stats.frames_published,
-            saturated_stats.event_publish_failures, saturated_stats.events_popped,
-            saturated_stats.native_events_dropped, saturated_at.unwrap_or(0));
+        println!(
+            "NATIVE_SATURATED stats_frames_processed={} stats_frames_published={} stats_event_publish_failures={} stats_events_popped={} stats_native_events_dropped={} saturated_queue_first_error_frame={}",
+            saturated_stats.frames_processed,
+            saturated_stats.frames_published,
+            saturated_stats.event_publish_failures,
+            saturated_stats.events_popped,
+            saturated_stats.native_events_dropped,
+            saturated_at.unwrap_or(0)
+        );
         saturated.shutdown();
     }
 

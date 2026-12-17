@@ -21,7 +21,12 @@ struct ResolvedOfflineFiles {
 }
 
 fn model_root_dir() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    if let Some(dir) = std::env::var_os("AVOICIA_MODEL_DIR") {
+        return PathBuf::from(dir);
+    }
+    // Fall back to the OS models dir the UI and kernel use.
+    avoicia_packs::default_models_dir()
+        .unwrap_or_else(|_| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
 }
 
 fn emit_progress(model_id: &str, progress: f32, installed: bool, status: &str) {
@@ -310,7 +315,10 @@ fn run_offline_helper(kind: &str, args: &[String]) -> Result<()> {
     };
 
     emit_progress(kind, 1.0, true, "Active");
-    println!("\nOffline ({kind}) model ready in: {}", res.model_dir.display());
+    println!(
+        "\nOffline ({kind}) model ready in: {}",
+        res.model_dir.display()
+    );
     println!("  model:  {}", res.model.display());
     println!("  tokens: {}", res.tokens.display());
     println!("\nRun live_voice_e2e with:");

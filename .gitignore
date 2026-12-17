@@ -63,6 +63,8 @@
 **/sherpa_onnx_asr_model/sherpa-onnx-*/
 **/sherpa_onnx_asr_model/dolphin/
 **/sherpa_onnx_asr_model/nemo-ctc/
+**/sherpa_onnx_asr_model/.download_cache/          # ← add this
+**/sherpa_onnx_asr_model/.stage-*/                  # ← and this (staging dirs)
 **/sherpa_onnx_asr_model/*.tar.bz2
 **/sherpa_onnx_asr_model/*.tar.gz
 **/sherpa_onnx_asr_model/*.tar.xz
@@ -78,6 +80,10 @@
 !**/sherpa_onnx_asr_model/**/*tokens*.txt
 !**/sherpa_onnx_asr_model/**/indicconformer-tokens.txt
 !**/sherpa_onnx_asr_model/**/test_wavs/*.wav
+**/sherpa_onnx_asr_model/.download_cache/
+**/sherpa_onnx_asr_model/**/*.tar.bz2
+**/sherpa_onnx_asr_model/**/*.tar.gz
+**/sherpa_onnx_asr_model/**/*.part
 
 # ==============================================================================
 # Coverage, profilers, and test-run artifacts
@@ -134,3 +140,4 @@ Desktop.ini
 *.temp
 *.orig
 *.rej
+*.part

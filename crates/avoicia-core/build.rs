@@ -13,6 +13,7 @@ use std::env;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 
 const CORE_LIBRARY_BASENAME: &str = "kinetib_voice_core";
 const BINDINGS_FILE_NAME: &str = "fin_voice_bindings.rs";
@@ -54,6 +55,12 @@ fn emit_environment_watchers() {
         "FIN_VOICE_ESP_DSP_LIBRARY",
         "FIN_VOICE_ESP_DSP_INCLUDE_DIR",
         "LIBCLANG_PATH",
+        "ANDROID_NDK_HOME",
+        "ANDROID_ABI",
+        "ANDROID_PLATFORM",
+        "IPHONEOS_DEPLOYMENT_TARGET",
+        "MACOSX_DEPLOYMENT_TARGET",
+        "SDKROOT",
     ] {
         println!("cargo:rerun-if-env-changed={name}");
     }
@@ -74,7 +81,8 @@ fn watch_native_tree(root: &Path) -> io::Result<()> {
 
             if file_type.is_dir() {
                 let name = entry.file_name();
-                if name == ".git" || name == "target" || name == "build" {
+                let name_str = name.to_string_lossy();
+                if name == ".git" || name == "target" || name_str.starts_with("build") {
                     continue;
                 }
                 pending.push(path);
@@ -109,8 +117,6 @@ fn find_static_archive(install_prefix: &Path, target_env: &str) -> io::Result<Pa
         &["libkinetib_voice_core.a", "kinetib_voice_core.a"]
     };
 
-    // Prefer the CMake install tree. This keeps the Rust link step aligned with
-    // the target's install rules instead of relying on CMake's private build tree.
     for directory in ["lib", "lib64", "Lib", "bin"] {
         let candidate_directory = install_prefix.join(directory);
         for archive_name in archive_names {
@@ -121,8 +127,6 @@ fn find_static_archive(install_prefix: &Path, target_env: &str) -> io::Result<Pa
         }
     }
 
-    // Some generators/platforms install archives in a different subdirectory.
-    // Fall back to searching the CMake prefix, but accept only the exact target.
     let mut pending = vec![install_prefix.to_path_buf()];
     while let Some(directory) = pending.pop() {
         for entry in fs::read_dir(&directory)? {
@@ -151,8 +155,6 @@ fn find_static_archive(install_prefix: &Path, target_env: &str) -> io::Result<Pa
 }
 
 fn write_bindgen_wrapper(include_dir: &Path, ffi_dir: &Path, output: &Path) -> io::Result<()> {
-    // These are the public, caller-facing headers shown in the project's C-core
-    // layout. Optional generated codebook headers are included only when present.
     let required_headers = [
         "acoustic_dsp.h",
         "energy_zcr.h",
@@ -213,6 +215,43 @@ fn write_bindgen_wrapper(include_dir: &Path, ffi_dir: &Path, output: &Path) -> i
     fs::write(output, wrapper)
 }
 
+fn default_android_abi(target_arch: &str) -> Option<&'static str> {
+    match target_arch {
+        "aarch64" => Some("arm64-v8a"),
+        "x86_64" => Some("x86_64"),
+        "arm" => Some("armeabi-v7a"),
+        "x86" => Some("x86"),
+        _ => None,
+    }
+}
+
+fn android_llvm_triple(target_arch: &str) -> Option<&'static str> {
+    match target_arch {
+        "aarch64" => Some("aarch64-linux-android"),
+        "x86_64" => Some("x86_64-linux-android"),
+        "arm" => Some("armv7a-linux-androideabi"),
+        "x86" => Some("i686-linux-android"),
+        _ => None,
+    }
+}
+
+fn apple_sdk_path(sdk_name: &str) -> Option<String> {
+    if let Ok(sdkroot) = env::var("SDKROOT") {
+        if !sdkroot.trim().is_empty() {
+            return Some(sdkroot);
+        }
+    }
+    let output = Command::new("xcrun")
+        .args(["--sdk", sdk_name, "--show-sdk-path"])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let path = String::from_utf8_lossy(&output.stdout).trim().to_string();
+    if path.is_empty() { None } else { Some(path) }
+}
+
 fn main() {
     emit_environment_watchers();
 
@@ -255,10 +294,6 @@ fn main() {
     let enable_threads = env_bool("FIN_VOICE_ENABLE_THREADS", false);
     let enable_esp_dsp = env_bool("FIN_VOICE_ENABLE_ESP_DSP", false);
 
-    // The currently supplied Dependencies.cmake does not define
-    // fin_voice_configure_dependencies(), which src/CMakeLists.txt requires when
-    // ESP-DSP is enabled. Preserve the known-good default until that integration
-    // function is implemented.
     if enable_esp_dsp {
         println!(
             "cargo:warning=FIN_VOICE_ENABLE_ESP_DSP=ON was requested; the supplied Dependencies.cmake must define fin_voice_configure_dependencies() before this configuration can build."
@@ -284,9 +319,6 @@ fn main() {
             cmake_bool(enable_platform),
         )
         .define("FIN_VOICE_ENABLE_ESP_DSP", cmake_bool(enable_esp_dsp))
-        // Native C sanitizers are kept off in the Cargo-linked library by
-        // default. Run CMake's standalone tests with sanitizer options instead,
-        // so the final executable's sanitizer runtime is configured deliberately.
         .define("FIN_VOICE_BUILD_TESTS", "OFF")
         .define("FIN_VOICE_BUILD_BENCHMARKS", "OFF")
         .define("FIN_VOICE_ENABLE_ASAN_UBSAN", "OFF")
@@ -294,6 +326,59 @@ fn main() {
         .define("FIN_VOICE_SANITIZE_ADDRESS", "OFF")
         .define("FIN_VOICE_SANITIZE_UNDEFINED", "OFF")
         .define("FIN_VOICE_SANITIZE_THREAD", "OFF");
+
+    let mut sysroot_path: Option<String> = None;
+
+    if target_os == "android" {
+        let toolchain = env::var("FIN_VOICE_CMAKE_TOOLCHAIN_FILE").ok().or_else(|| {
+            env::var("ANDROID_NDK_HOME").ok().map(|ndk| {
+                PathBuf::from(ndk)
+                    .join("build/cmake/android.toolchain.cmake")
+                    .display()
+                    .to_string()
+            })
+        });
+        if let Some(tc) = toolchain {
+            config.define("CMAKE_TOOLCHAIN_FILE", tc);
+        }
+        let abi = env::var("ANDROID_ABI")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| default_android_abi(&target_arch).map(str::to_string));
+        if let Some(abi) = abi {
+            config.define("ANDROID_ABI", abi);
+        }
+        let api_level = env::var("ANDROID_PLATFORM")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "android-26".to_string());
+        config.define("ANDROID_PLATFORM", api_level);
+    } else if target_os == "ios" {
+        config.define("CMAKE_SYSTEM_NAME", "iOS");
+        let deploy_target = env::var("IPHONEOS_DEPLOYMENT_TARGET")
+            .ok()
+            .filter(|s| !s.trim().is_empty())
+            .unwrap_or_else(|| "15.0".to_string());
+        config.define("CMAKE_OSX_DEPLOYMENT_TARGET", deploy_target);
+        let is_sim = target.contains("sim");
+        let sdk = if is_sim {
+            "iphonesimulator"
+        } else {
+            "iphoneos"
+        };
+        if let Some(path) = apple_sdk_path(sdk) {
+            sysroot_path = Some(path);
+        }
+    } else if target_os == "macos" {
+        if let Ok(deploy_target) = env::var("MACOSX_DEPLOYMENT_TARGET") {
+            if !deploy_target.trim().is_empty() {
+                config.define("CMAKE_OSX_DEPLOYMENT_TARGET", deploy_target);
+            }
+        }
+        if let Some(path) = apple_sdk_path("macosx") {
+            sysroot_path = Some(path);
+        }
+    }
 
     if let Ok(toolchain_file) = env::var("FIN_VOICE_CMAKE_TOOLCHAIN_FILE") {
         config.define("CMAKE_TOOLCHAIN_FILE", toolchain_file);
@@ -321,18 +406,36 @@ fn main() {
     let archive = find_static_archive(&install_prefix, &target_env)
         .unwrap_or_else(|error| panic!("Could not locate the Avoicia static library: {error}"));
 
-    // Compile only the FFI shim, not the C core itself. cc-rs emits link
-    // metadata for the shim here; we emit the core archive afterwards, preserving
-    // the static-link dependency order (shim first, core second).
-    cc::Build::new()
+    let mut shim_build = cc::Build::new();
+    shim_build
         .file(&shim_source)
         .include(&include_dir)
         .include(&ffi_dir)
         .target(&target)
         .pic(true)
         .warnings(true)
-        .warnings_into_errors(false)
-        .compile("fin_voice_ffi_shim");
+        .warnings_into_errors(false);
+
+    if target_os == "android" {
+        if let Ok(ndk) = env::var("ANDROID_NDK_HOME") {
+            let api_num = env::var("ANDROID_PLATFORM")
+                .ok()
+                .and_then(|p| p.strip_prefix("android-").map(str::to_string))
+                .unwrap_or_else(|| "26".to_string());
+            let llvm_bin = PathBuf::from(ndk).join("toolchains/llvm/prebuilt/linux-x86_64/bin");
+            if let Some(triple) = android_llvm_triple(&target_arch) {
+                let api_clang = llvm_bin.join(format!("{triple}{api_num}-clang"));
+                let fallback_clang = llvm_bin.join(format!("{triple}-clang"));
+                if api_clang.exists() {
+                    shim_build.compiler(api_clang);
+                } else if fallback_clang.exists() {
+                    shim_build.compiler(fallback_clang);
+                }
+            }
+        }
+    }
+
+    shim_build.compile("fin_voice_ffi_shim");
 
     println!(
         "cargo:rustc-link-search=native={}",
@@ -340,15 +443,13 @@ fn main() {
     );
     println!("cargo:rustc-link-lib=static={CORE_LIBRARY_BASENAME}");
 
-    // CMake's PUBLIC INTERFACE link dependencies are not automatically turned
-    // into Cargo link metadata, so reproduce the small platform dependency set.
     if target_family.split(',').any(|family| family == "unix") {
         println!("cargo:rustc-link-lib=m");
     }
     if enable_threads
         && matches!(
             target_os.as_str(),
-            "linux" | "freebsd" | "openbsd" | "netbsd"
+            "linux" | "freebsd" | "openbsd" | "netbsd" | "android"
         )
     {
         println!("cargo:rustc-link-lib=pthread");
@@ -358,8 +459,21 @@ fn main() {
     write_bindgen_wrapper(&include_dir, &ffi_dir, &wrapper_path)
         .unwrap_or_else(|error| panic!("Could not create the bindgen wrapper: {error}"));
 
-    let bindings_builder = bindgen::Builder::default()
+    let bindgen_target = if target_os == "android" {
+        let api_num = env::var("ANDROID_PLATFORM")
+            .ok()
+            .and_then(|p| p.strip_prefix("android-").map(str::to_string))
+            .unwrap_or_else(|| "26".to_string());
+        android_llvm_triple(&target_arch)
+            .map(|triple| format!("{triple}{api_num}"))
+            .unwrap_or_else(|| target.clone())
+    } else {
+        target.clone()
+    };
+
+    let mut bindings_builder = bindgen::Builder::default()
         .header(wrapper_path.display().to_string())
+        .clang_arg(format!("--target={bindgen_target}"))
         .clang_arg(format!("-I{}", include_dir.display()))
         .clang_arg(format!("-I{}", ffi_dir.display()))
         .clang_arg("-std=c2x")
@@ -369,6 +483,20 @@ fn main() {
         .allowlist_recursively(true)
         .parse_callbacks(Box::new(bindgen::CargoCallbacks::new()))
         .generate_comments(true);
+
+    if let Some(sysroot) = sysroot_path {
+        bindings_builder = bindings_builder.clang_arg(format!("--sysroot={sysroot}"));
+    }
+
+    if target_os == "android" {
+        if let Ok(ndk) = env::var("ANDROID_NDK_HOME") {
+            let sysroot = PathBuf::from(ndk).join("toolchains/llvm/prebuilt/linux-x86_64/sysroot");
+            if sysroot.exists() {
+                bindings_builder =
+                    bindings_builder.clang_arg(format!("--sysroot={}", sysroot.display()));
+            }
+        }
+    }
 
     let bindings = bindings_builder
         .generate()

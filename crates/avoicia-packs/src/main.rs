@@ -41,7 +41,9 @@ fn cmd_activate(args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--state-dir" => state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?)),
+            "--state-dir" => {
+                state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?))
+            }
             "--token" => token_path = Some(PathBuf::from(take_arg(args, &mut i, "--token")?)),
             other => return Err(PackError::InvalidPack(format!("unknown flag '{other}'"))),
         }
@@ -66,7 +68,9 @@ fn cmd_verify(args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--state-dir" => state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?)),
+            "--state-dir" => {
+                state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?))
+            }
             other => return Err(PackError::InvalidPack(format!("unknown flag '{other}'"))),
         }
         i += 1;
@@ -87,7 +91,9 @@ fn cmd_recover(args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--state-dir" => state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?)),
+            "--state-dir" => {
+                state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?))
+            }
             other => return Err(PackError::InvalidPack(format!("unknown flag '{other}'"))),
         }
         i += 1;
@@ -105,7 +111,9 @@ fn cmd_deactivate(args: &[String]) -> Result<()> {
     let mut i = 0;
     while i < args.len() {
         match args[i].as_str() {
-            "--state-dir" => state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?)),
+            "--state-dir" => {
+                state_dir = Some(PathBuf::from(take_arg(args, &mut i, "--state-dir")?))
+            }
             other => return Err(PackError::InvalidPack(format!("unknown flag '{other}'"))),
         }
         i += 1;
@@ -113,7 +121,10 @@ fn cmd_deactivate(args: &[String]) -> Result<()> {
 
     let state_dir = resolve_state_dir(state_dir)?;
     deactivate_product_machine(&state_dir)?;
-    println!("Deactivated local machine binding in {}", state_dir.display());
+    println!(
+        "Deactivated local machine binding in {}",
+        state_dir.display()
+    );
     Ok(())
 }
 
@@ -153,7 +164,9 @@ fn run() -> Result<()> {
             print_usage();
             Ok(())
         }
-        other => Err(PackError::InvalidPack(format!("unknown subcommand '{other}'"))),
+        other => Err(PackError::InvalidPack(format!(
+            "unknown subcommand '{other}'"
+        ))),
     }
 }
 

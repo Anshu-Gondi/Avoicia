@@ -1,0 +1,23 @@
+[package]
+name = "avoicia-ipc"
+edition = "2024"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "IPC transport for Avoicia: fipc on desktop, Unix domain sockets on mobile and fallback"
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[dependencies]
+thiserror = { workspace = true }
+serde = { workspace = true }
+postcard = { version = "1", features = ["use-std"] }
+
+[target.'cfg(any(all(target_os = "linux", target_arch = "x86_64"),all(target_os = "linux", target_arch = "aarch64"),all(target_os = "windows", target_arch = "x86_64"),all(target_os = "macos", target_arch = "aarch64")))'.dependencies]
+fipc = "1"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

@@ -1,0 +1,23 @@
+[package]
+name = "avoicia-kernel"
+edition = "2024"
+version.workspace = true
+authors.workspace = true
+license.workspace = true
+description.workspace = true
+readme.workspace = true
+repository.workspace = true
+keywords.workspace = true
+categories.workspace = true
+include.workspace = true
+
+[[bin]]
+name = "avoicia-kernel"
+path = "src/main.rs"
+
+[dependencies]
+avoicia-ipc = { path = "../avoicia-ipc" }
+avoicia-core = { path = "../avoicia-core", features = ["asr-sherpa-onnx"] }
+anyhow = { workspace = true }
+serde = { workspace = true }
+crossbeam-channel = { workspace = true }

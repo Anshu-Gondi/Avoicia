@@ -2,6 +2,8 @@
 resolver = "2"
 members = [
     "crates/avoicia-core",
+    "crates/avoicia-ipc",
+    "crates/avoicia-kernel",
     "crates/avoicia-packs",
     "crates/avoicia-ui",
     "offline_builder",
@@ -49,7 +51,13 @@ cc = "1"
 bindgen = "0.72.1"
 approx = "0.5"
 tempfile = "3"
-slint = "1.19"
+slint = { version = "1.19", default-features = false, features = [
+    "compat-1-2",
+    "std",
+    "backend-winit",
+    "renderer-software",
+    "accessibility",
+] }
 slint-build = "1.19"
 tar = "0.4"
 blake3 = "1"
@@ -57,6 +65,7 @@ sha2 = "0.10"
 hex = "0.4"
 wasm-bindgen = "0.2"
 zakanto = { git = "https://github.com/Anshu-Gondi/Zakanto.git", tag = "v0.2.1" }
+arc-swap = "1.9"
 
 [profile.release]
 opt-level = 3

@@ -27,10 +27,14 @@ tracing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 slint = { workspace = true }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls"] }
+arc-swap = { workspace = true }
+crossbeam-channel = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 avoicia-core = { path = "../avoicia-core" }
 avoicia-packs = { path = "../avoicia-packs" }
+avoicia-ipc = { path = "../avoicia-ipc" }
 zakanto = { workspace = true, optional = true }
 hex = { workspace = true }
 

@@ -19,3 +19,4 @@ publish = false
 [dependencies]
 
 anyhow = "1"
+avoicia-packs = { path = "../crates/avoicia-packs" }
