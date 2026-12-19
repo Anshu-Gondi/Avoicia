@@ -57,3 +57,9 @@ bindgen = { workspace = true }
 [dev-dependencies]
 approx = { workspace = true }
 tempfile = { workspace = true }
+criterion = { version = "0.5", default-features = false, features = ["cargo_bench_support"] }
+
+[[bench]]
+name = "intent_chain"
+path = "benches/intent_chain.rs"
+harness = false

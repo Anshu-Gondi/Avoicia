@@ -168,6 +168,11 @@ pub enum PromptError {
     UnexpectedQuestion,
     #[error("prompt JSON encoding failed")]
     JsonEncoding(#[source] serde_json::Error),
+    /// `MakeList` is extracted deterministically from the transcript and does
+    /// not use the LLM prompt path. Callers should branch on `intent.kind`
+    /// before calling `build_prompt_draft`.
+    #[error("intent kind does not use the LLM prompt path")]
+    UnsupportedIntent,
 }
 
 /// Build a short, schema-constrained prompt suitable for weaker and highly quantized models.
@@ -175,10 +180,19 @@ pub enum PromptError {
 /// `intent` must have been classified against `transcript.cleaned()` exactly. If any
 /// byte-span cannot be resolved against that same string, construction fails closed.
 /// The function allocates and belongs on the service worker, not on the realtime DSP path.
+///
+/// `IntentKind::MakeList` is rejected with `PromptError::UnsupportedIntent` — it
+/// is extracted by `transcript::extract_list_items` and never enters this path.
 pub fn build_prompt_draft(
     transcript: &Transcript,
     intent: &IntentResult,
 ) -> Result<PromptDraft, PromptError> {
+    // MakeList is handled by `extract_list_items` in the transcript module;
+    // it has no LLM prompt. Callers must check `intent.kind` before calling.
+    if matches!(intent.kind, IntentKind::MakeList) {
+        return Err(PromptError::UnsupportedIntent);
+    }
+
     let source = transcript.cleaned();
     if source.is_empty() {
         return Err(PromptError::EmptyTranscript);
@@ -380,6 +394,7 @@ fn intent_key(intent: IntentKind) -> &'static str {
         IntentKind::PortfolioAndAllocation => "portfolio_and_allocation",
         IntentKind::UnitEconomicsAndMargin => "unit_economics_and_margin",
         IntentKind::InfraAndVendorSpend => "infra_and_vendor_spend",
+        IntentKind::MakeList => "make_list",
         IntentKind::Unknown => "unknown",
     }
 }
@@ -608,5 +623,27 @@ mod tests {
             parse_suggestion(&too_long, DraftMode::ReadOnlySummary),
             Err(PromptError::SuggestionTooLarge { .. })
         ));
+    }
+
+    // ── MakeList: the LLM prompt path rejects it ──
+
+    #[test]
+    fn make_list_intent_is_rejected_by_prompt_builder() {
+        let (transcript, intent) = classify_transcript("make this a list: buy milk, eggs");
+        // Only exercise the rejection if the classifier actually picked MakeList;
+        // if the rule table was not applied, this test would be vacuous, so we
+        // also assert the classifier's decision here.
+        assert_eq!(
+            intent.kind,
+            IntentKind::MakeList,
+            "expected MakeList for a list request; check rules.rs has the MakeList entries"
+        );
+        assert!(
+            intent.missing_slots.is_empty(),
+            "MakeList must have no required slots"
+        );
+        let err = build_prompt_draft(&transcript, &intent)
+            .expect_err("MakeList must not build an LLM prompt");
+        assert!(matches!(err, PromptError::UnsupportedIntent));
     }
 }

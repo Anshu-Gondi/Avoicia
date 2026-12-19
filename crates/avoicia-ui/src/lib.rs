@@ -4,7 +4,7 @@ pub mod prefs_io;
 pub mod shared;
 pub mod transport;
 
-use avoicia_ipc::protocol::{EngineEvent, TransportKind, UiCommand};
+use avoicia_ipc::protocol::{ContinueSep, EngineEvent, TransportKind, UiCommand};
 use models::ModelCatalog;
 use shared::{CatalogSnapshot, LicenseGateState, UiShared};
 use slint::{Model, ModelRc, VecModel};
@@ -95,6 +95,123 @@ pub fn apply_license_deactivation() -> Result<LicenseGateState, String> {
     Err("native-integrity feature is disabled".into())
 }
 
+// ───────────────────────────── Drain metrics readout ─────────────────────────────
+
+/// Target ceiling for a single coalesced `apply_batch` drain, in nanoseconds.
+/// Matches the 200–300 µs max target in the benchmark table.
+pub const DRAIN_TARGET_NS: u64 = 300_000;
+
+/// Snapshot of the UI-thread drain counters, for the runtime readout and tests.
+///
+/// `last_drain_ns` is the most recent `apply_batch` duration; `max_drain_ns`
+/// is the high-water mark since process start. Both are recorded inside the
+/// `invoke_from_event_loop` closure in `flush_batch`, so they measure the real
+/// UI-thread time, not the transport thread's batching time.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct DrainReadout {
+    pub events_received: u64,
+    pub ui_drains: u64,
+    pub last_drain_ns: u64,
+    pub max_drain_ns: u64,
+    pub within_target: bool,
+}
+
+pub fn drain_readout(shared: &UiShared) -> DrainReadout {
+    let s = shared.metrics.snapshot();
+    DrainReadout {
+        events_received: s.events_received,
+        ui_drains: s.ui_drains,
+        last_drain_ns: s.last_drain_ns,
+        max_drain_ns: s.max_drain_ns,
+        within_target: s.max_drain_ns <= DRAIN_TARGET_NS,
+    }
+}
+
+/// Public entry point for the drain-readout example. Same code path as the
+/// app's `spawn_event_batcher`; just re-exported so an example (or a test)
+/// can drive real events without duplicating the batching logic.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn spawn_event_batcher_for_bench(
+    ui_weak: slint::Weak<MainWindow>,
+    shared: Arc<UiShared>,
+    rx: crossbeam_channel::Receiver<EngineEvent>,
+) {
+    spawn_event_batcher(ui_weak, shared, rx);
+}
+
+// ───────────────────────────── List rendering scratch ─────────────────────────────
+
+/// Per-list rendering state on the UI thread.
+///
+/// `apply_batch` only ever runs inside `slint::invoke_from_event_loop`, so
+/// this thread-local is safe without a lock. It holds the raw FinalTranscript
+/// snapshot (so the bullet list renders below the original text) and the
+/// current rendered line per `EngineEvent::ListItem.index`.
+#[derive(Default)]
+struct ListRenderState {
+    /// Snapshot of `ui.get_transcript()` taken on the first ListItem of a list.
+    raw: String,
+    /// Current cumulative text per item index.
+    lines: Vec<String>,
+    /// True once the first ListItem for the current list has been seen.
+    active: bool,
+}
+
+thread_local! {
+    static LIST_RENDER: std::cell::RefCell<ListRenderState> =
+        std::cell::RefCell::new(ListRenderState::default());
+}
+
+/// Render one `EngineEvent::ListItem` into the transcript string.
+///
+/// The kernel streams cumulative prefixes per item ("buy", "buy milk",
+/// "buy milk and"). On each event we replace that item's line and re-render
+/// `raw + "\n\n• item0\n• item1..."`. The first item snapshots the current
+/// transcript so the raw text stays visible above the list.
+fn render_list_item(ui: &MainWindow, index: u32, text: &str, done: bool) {
+    let idx = index as usize;
+    LIST_RENDER.with(|cell| {
+        let mut st = cell.borrow_mut();
+        if !st.active {
+            st.raw = ui.get_transcript().to_string();
+            st.lines.clear();
+            st.active = true;
+        }
+        if st.lines.len() <= idx {
+            st.lines.resize(idx + 1, String::new());
+        }
+        st.lines[idx] = text.to_string();
+
+        let bullets = st
+            .lines
+            .iter()
+            .filter(|l| !l.is_empty())
+            .map(|l| format!("• {l}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+
+        if bullets.is_empty() {
+            ui.set_transcript(st.raw.clone().into());
+        } else if st.raw.is_empty() {
+            ui.set_transcript(bullets.into());
+        } else {
+            ui.set_transcript(format!("{}\n\n{bullets}", st.raw).into());
+        }
+        let _ = done;
+    });
+}
+
+/// Reset the list rendering state at the end of a list. Called from the
+/// `ListComplete` handler after the final render.
+fn reset_list_render() {
+    LIST_RENDER.with(|cell| {
+        let mut st = cell.borrow_mut();
+        st.active = false;
+        st.lines.clear();
+        st.raw.clear();
+    });
+}
+
 // ───────────────────────────── UI sync helpers ─────────────────────────────
 
 #[inline]
@@ -167,11 +284,19 @@ fn sync_models_to_ui(ui: &MainWindow, shared: &UiShared) {
 struct EventBatch {
     transport_kind: Option<TransportKind>,
     partial: Option<String>,
-    final_: Option<(String, f64)>,
-    intent: Option<(String, String, f32, bool)>,
+    /// (text, elapsed_ms, appended) — `appended` is true when this transcript
+    /// is the result of a ContinueCapture.
+    final_: Option<(String, f64, bool)>,
+    /// (kind, decision, confidence, requires_approval, continuable)
+    intent: Option<(String, String, f32, bool, bool)>,
     telemetry: Option<(f64, f64)>,
     model_progress: Vec<(String, f32, String, bool)>,
     kernel_error: Option<String>,
+    /// ListItem stream: deduped by `index` (last cumulative prefix per item
+    /// in this batch wins). Emitted only during a `MakeList` approval.
+    list_items: Vec<(u32, String, bool)>,
+    /// Final ListComplete { count, truncated } once the list is fully streamed.
+    list_complete: Option<(u32, bool)>,
     len: u64,
 }
 
@@ -185,6 +310,8 @@ impl EventBatch {
             telemetry: None,
             model_progress: Vec::with_capacity(4),
             kernel_error: None,
+            list_items: Vec::new(),
+            list_complete: None,
             len: 0,
         }
     }
@@ -194,26 +321,59 @@ impl EventBatch {
         match ev {
             EngineEvent::TransportConnected { kind } => self.transport_kind = Some(kind),
             EngineEvent::PartialTranscript { text } => self.partial = Some(text),
-            EngineEvent::FinalTranscript { text, elapsed_ms } => {
-                self.final_ = Some((text, elapsed_ms));
+            EngineEvent::FinalTranscript {
+                text,
+                elapsed_ms,
+                appended,
+            } => {
+                self.final_ = Some((text, elapsed_ms, appended));
             }
             EngineEvent::IntentResult {
                 kind,
                 decision,
                 confidence,
                 requires_approval,
-            } => self.intent = Some((kind, decision, confidence, requires_approval)),
+                draft_id: _,
+                continuable,
+            } => self.intent = Some((kind, decision, confidence, requires_approval, continuable)),
             EngineEvent::Telemetry { rss_mib, hwm_mib } => {
                 self.telemetry = Some((rss_mib, hwm_mib))
             }
+            EngineEvent::ListItem { index, text, done } => {
+                // Token-streaming sends multiple cumulative prefixes per item; only
+                // the last one in the batch matters. Dedupe by index (same pattern
+                // as model_progress).
+                if let Some(slot) = self.list_items.iter_mut().find(|(i, ..)| *i == index) {
+                    *slot = (index, text, done);
+                } else {
+                    self.list_items.push((index, text, done));
+                }
+            }
+            EngineEvent::ListComplete { count, truncated } => {
+                self.list_complete = Some((count, truncated));
+            }
+            // Coalesce progress updates per model: only the last progress in
+            // the batch matters for the UI. Without this, a 64-event batch with
+            // 16 progress events for the same model drives 16 separate catalog
+            // updates and VecModel row scans on the UI thread — the ~1.8 ms
+            // max_drain_ns tail observed in the 50k-event readout.
             EngineEvent::ModelProgress {
                 model_id,
                 progress,
                 status,
                 installed,
-            } => self
-                .model_progress
-                .push((model_id, progress, status, installed)),
+            } => {
+                if let Some(slot) = self
+                    .model_progress
+                    .iter_mut()
+                    .find(|(id, ..)| id == &model_id)
+                {
+                    *slot = (model_id, progress, status, installed);
+                } else {
+                    self.model_progress
+                        .push((model_id, progress, status, installed));
+                }
+            }
             EngineEvent::KernelError { message } => self.kernel_error = Some(message),
         }
     }
@@ -276,6 +436,21 @@ fn flush_batch(
         shared.metrics.record_drain_ns(ns);
         UiShared::incr(&shared.metrics.ui_drains);
         shared.last_batch_len.store(0, Ordering::Relaxed);
+
+        // Env-gated runtime readout: set AVOICIA_DRAIN_TRACE=1 to log the
+        // UI-thread drain time every 1000 batches.
+        if std::env::var_os("AVOICIA_DRAIN_TRACE").is_some() {
+            let n = shared.metrics.ui_drains.load(Ordering::Relaxed);
+            if n % 1000 == 0 {
+                let s = shared.metrics.snapshot();
+                tracing::debug!(
+                    ui_drains = s.ui_drains,
+                    last_drain_ns = s.last_drain_ns,
+                    max_drain_ns = s.max_drain_ns,
+                    "ui drain"
+                );
+            }
+        }
     });
 }
 
@@ -292,13 +467,18 @@ fn apply_batch(ui: &MainWindow, shared: &UiShared, batch: EventBatch) {
         ui.set_transcript(text.into());
         push_responsiveness_point(ui, 14.0);
     }
-    if let Some((text, elapsed_ms)) = batch.final_ {
+    if let Some((text, elapsed_ms, appended)) = batch.final_ {
+        // On a ContinueCapture the event carries the already-concatenated
+        // full transcript, so we replace the transcript either way. The
+        // `appended` flag is preserved for future UI affordances (e.g. a
+        // "continued" badge or skipping the "Processing" stage label).
         ui.set_transcript(format!("{text} ({elapsed_ms:.1} ms)").into());
         let clamped_ms = elapsed_ms.clamp(50.0, 2000.0);
         let next_y = 8.0 + (((clamped_ms - 50.0) / 1950.0) * 26.0) as f32;
         push_responsiveness_point(ui, next_y);
+        let _ = appended;
     }
-    if let Some((kind, decision, confidence, requires_approval)) = batch.intent {
+    if let Some((kind, decision, confidence, requires_approval, continuable)) = batch.intent {
         let gate = if requires_approval {
             "Approval required"
         } else {
@@ -307,6 +487,11 @@ fn apply_batch(ui: &MainWindow, shared: &UiShared, batch: EventBatch) {
         ui.set_intent_summary(
             format!("{kind} | {decision} | conf={confidence:.3} | {gate}").into(),
         );
+        // Store `continuable` on the Slint side so VoiceStage can decide
+        // whether to show a "Continue / Add more" button. The UI-side
+        // property is `intent_continuable: bool`, declared in main.slint
+        // and threaded through VoiceStage.
+        ui.set_intent_continuable(continuable);
     }
     if let Some((rss_mib, hwm_mib)) = batch.telemetry {
         ui.set_telemetry_summary(format!("RSS: {rss_mib:.2} MiB | HWM: {hwm_mib:.2} MiB").into());
@@ -316,7 +501,10 @@ fn apply_batch(ui: &MainWindow, shared: &UiShared, batch: EventBatch) {
     }
 
     if !batch.model_progress.is_empty() {
-        // Apply to the shared catalog snapshot once, then rebuild rows only for changed ids.
+        // `model_progress` is already deduped per model_id in EventBatch::push,
+        // so this loop runs at most once per distinct model in the batch.
+        // Apply to the shared catalog snapshot once, then rebuild rows only for
+        // changed ids.
         let mut cat = (*shared.catalog.load()).as_ref().clone(); // ModelCatalog (deep clone)
         for (model_id, progress, status, installed) in &batch.model_progress {
             cat.set_progress(model_id, *progress, status, *installed);
@@ -352,6 +540,22 @@ fn apply_batch(ui: &MainWindow, shared: &UiShared, batch: EventBatch) {
                 }
             }
         }
+    }
+
+    // MakeList stream: render each item's cumulative prefix into the
+    // transcript as a bullet line. `batch.list_items` is deduped by index,
+    // so each entry is the latest prefix for that item in this batch.
+    for (index, text, done) in &batch.list_items {
+        render_list_item(ui, *index, text, *done);
+    }
+    if let Some((count, truncated)) = batch.list_complete {
+        if truncated {
+            let t = ui.get_transcript().to_string();
+            ui.set_transcript(format!("{t}\n…and more ({count} items total)").into());
+        }
+        let label = if count == 1 { "item" } else { "items" };
+        ui.set_intent_summary(format!("List ready — {count} {label}").into());
+        reset_list_render();
     }
 }
 
@@ -474,6 +678,29 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             } else {
                 UiCommand::StopCapture
             };
+            match transport.send_command(&cmd) {
+                Ok(()) => UiShared::incr(&shared.metrics.commands_sent),
+                Err(_) => UiShared::incr(&shared.metrics.commands_failed),
+            }
+        });
+    }
+
+    // ── Continue capture (add to the last result) ──
+    {
+        let ui_weak = ui.as_weak();
+        let transport = transport.clone();
+        let shared = shared.clone();
+        ui.on_continue_capture(move |sep_str| {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let lang = ui.get_selected_lang().to_string();
+            let sep = if sep_str.as_str() == "comma" {
+                ContinueSep::Comma
+            } else {
+                ContinueSep::Space
+            };
+            ui.set_recording(true);
+            push_responsiveness_point(&ui, 12.0);
+            let cmd = UiCommand::ContinueCapture { lang, sep };
             match transport.send_command(&cmd) {
                 Ok(()) => UiShared::incr(&shared.metrics.commands_sent),
                 Err(_) => UiShared::incr(&shared.metrics.commands_failed),
@@ -621,6 +848,50 @@ pub fn run_app() -> Result<(), slint::PlatformError> {
             .spawn();
         let _ = url_str;
     });
+
+    // ── Copy transcript ──
+    {
+        let ui_weak = ui.as_weak();
+        ui.on_copy_transcript(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            let text = ui.get_transcript().to_string();
+            if text.is_empty() {
+                ui.set_intent_summary("Nothing to copy — transcript is empty".into());
+                return;
+            }
+            // `arboard` handles X11/Wayland/Windows/macOS clipboard access
+            // directly. Slint's own `Platform::set_clipboard_text` is a
+            // provided method on the trait, but there is no public
+            // `current_platform()` accessor in Slint 1.19 to reach it.
+            match arboard::Clipboard::new().and_then(|mut cb| cb.set_text(&text)) {
+                Ok(()) => {
+                    ui.set_intent_summary(
+                        format!("Copied {} bytes to clipboard", text.len()).into(),
+                    );
+                }
+                Err(e) => {
+                    eprintln!("[ui] clipboard set_text failed: {e}");
+                    ui.set_intent_summary(format!("Copy failed: {e}").into());
+                }
+            }
+        });
+    }
+    // ── Clear transcript ──
+    {
+        let ui_weak = ui.as_weak();
+        let transport = transport.clone();
+        ui.on_clear_transcript(move || {
+            let Some(ui) = ui_weak.upgrade() else { return };
+            ui.set_transcript("".into());
+            ui.set_intent_summary("No intent yet".into());
+            ui.set_intent_continuable(false);
+            ui.set_recording(false);
+            // Wipe the thread-local list render state so the next list starts
+            // with a fresh snapshot of the (now empty) transcript.
+            reset_list_render();
+            let _ = transport.send_command(&UiCommand::ClearTranscript);
+        });
+    }
 
     ui.run()
 }

@@ -128,9 +128,22 @@ fn main() -> Result<()> {
                     | UiCommand::CancelModelDownload { .. } => {
                         // Model downloads are owned by avoicia-ui via avoicia-packs.
                     }
-                    UiCommand::ApproveIntent | UiCommand::RejectIntent => {
-                        // Financial approval lives in the UI's integration;
-                        // the kernel never authorizes mutations.
+                    UiCommand::ApproveIntent => {
+                        let _ = asr_tx.send(AsrMsg::Approve { draft_id: None });
+                    }
+                    UiCommand::RejectIntent => {
+                        let _ = asr_tx.send(AsrMsg::Reject { draft_id: None });
+                    }
+                    UiCommand::ContinueCapture { lang, sep } => {
+                        // Set language first so the backend reloads with the right model if
+                        // it was unloaded on approval. Then set continue mode (so the next
+                        // Transcribe appends), then start capture.
+                        let _ = asr_tx.send(AsrMsg::SetLanguage { lang: lang.clone() });
+                        let _ = asr_tx.send(AsrMsg::Continue { sep });
+                        let _ = engine_tx.send(EngineMsg::StartCapture { lang });
+                    }
+                    UiCommand::ClearTranscript => {
+                        let _ = asr_tx.send(AsrMsg::ClearTranscript);
                     }
                 }
             }

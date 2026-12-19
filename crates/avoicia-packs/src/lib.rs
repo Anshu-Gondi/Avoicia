@@ -130,8 +130,8 @@ pub fn default_model_sources() -> Vec<ModelDownloadSpec> {
             min_tier: 1,
             url: "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-dolphin-small-ctc-multi-lang-int8-2025-04-02.tar.bz2",
             sha256_hex: None,
-            dest_filename: None,   // tar archive; flatten handles the layout
-            tokens_url: None,      // tokens.txt is inside the archive
+            dest_filename: None, // tar archive; flatten handles the layout
+            tokens_url: None,    // tokens.txt is inside the archive
             tokens_sha256_hex: None,
             tokens_dest_filename: None,
             target_subdir: "dolphin",
@@ -531,16 +531,14 @@ where
         // because the archive carries several files with their own names.
         install_tar_pack(&primary_cache_path, &dest_dir)?;
         if let Some((tokens_name, tokens_path)) = cached_tokens_path {
-            let tokens_install_name: &str =
-                spec.tokens_dest_filename.unwrap_or(tokens_name);
+            let tokens_install_name: &str = spec.tokens_dest_filename.unwrap_or(tokens_name);
             fs::copy(&tokens_path, dest_dir.join(tokens_install_name))?;
         }
     } else {
         fs::create_dir_all(&dest_dir)?;
         fs::copy(&primary_cache_path, dest_dir.join(primary_install_name))?;
         if let Some((tokens_name, tokens_path)) = cached_tokens_path {
-            let tokens_install_name: &str =
-                spec.tokens_dest_filename.unwrap_or(tokens_name);
+            let tokens_install_name: &str = spec.tokens_dest_filename.unwrap_or(tokens_name);
             fs::copy(&tokens_path, dest_dir.join(tokens_install_name))?;
         }
     }

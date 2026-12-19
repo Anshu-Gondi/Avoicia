@@ -856,4 +856,121 @@ pub(super) const RULES: &[Rule] = &[
         language: TranscriptLanguage::Hindi,
         score: 95,
     },
+    // =========================================================================
+    // ENGLISH — Conversational: list shaping
+    // =========================================================================
+    Rule {
+        phrase: "make this a list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 99,
+    },
+    Rule {
+        phrase: "make it a list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 99,
+    },
+    Rule {
+        phrase: "make a list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "turn this into a list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 98,
+    },
+    Rule {
+        phrase: "list these out",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 96,
+    },
+    Rule {
+        phrase: "as a list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 94,
+    },
+    Rule {
+        phrase: "bulleted list",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 95,
+    },
+    Rule {
+        phrase: "bullets",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 90,
+    },
+    Rule {
+        phrase: "itemize",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::English,
+        score: 92,
+    },
+    // =========================================================================
+    // FRENCH — Conversational: list shaping
+    // =========================================================================
+    Rule {
+        phrase: "faire une liste",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::French,
+        score: 99,
+    },
+    Rule {
+        phrase: "sous forme de liste",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::French,
+        score: 96,
+    },
+    Rule {
+        phrase: "en liste",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::French,
+        score: 93,
+    },
+    Rule {
+        phrase: "liste à puces",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::French,
+        score: 95,
+    },
+    // =========================================================================
+    // HINDI — Conversational: list shaping
+    // =========================================================================
+    Rule {
+        phrase: "लिस्ट बनाओ",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::Hindi,
+        score: 99,
+    },
+    Rule {
+        phrase: "सूची बनाओ",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::Hindi,
+        score: 99,
+    },
+    Rule {
+        phrase: "लिस्ट में",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::Hindi,
+        score: 94,
+    },
+    Rule {
+        phrase: "सूची में",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::Hindi,
+        score: 94,
+    },
+    Rule {
+        phrase: "बुलेट",
+        kind: IntentKind::MakeList,
+        language: TranscriptLanguage::Hindi,
+        score: 90,
+    },
 ];

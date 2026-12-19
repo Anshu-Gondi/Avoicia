@@ -42,6 +42,30 @@ impl Transcript {
     pub fn removed_fillers(&self) -> u8 {
         self.removed_fillers
     }
+
+    /// Return a new `Transcript` with `new_cleaned` appended to both `raw` and
+    /// `cleaned`, separated by `sep`. Used by the continuation flow so a
+    /// Continue capture can extend the previous utterance's transcript.
+    ///
+    /// `removed_fillers` is reset to 0 for the combined transcript — the append
+    /// doesn't track which fillers came from which half.
+    ///
+    /// The caller (the kernel) is responsible for keeping the combined length
+    /// under `MAX_CLEAN_TRANSCRIPT_BYTES`; the append does not re-validate.
+    pub fn append(&self, new_cleaned: &str, sep: &str) -> Transcript {
+        let mut raw = self.raw.clone();
+        raw.push_str(sep);
+        raw.push_str(new_cleaned);
+        let mut cleaned = self.cleaned.clone();
+        cleaned.push_str(sep);
+        cleaned.push_str(new_cleaned);
+        Transcript {
+            raw,
+            cleaned,
+            language: self.language,
+            removed_fillers: 0,
+        }
+    }
 }
 
 #[derive(Debug, Error, Clone, PartialEq, Eq)]

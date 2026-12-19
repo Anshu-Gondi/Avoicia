@@ -4,7 +4,7 @@
 //! `VoiceEngine` is `!Send + !Sync` and is never sent across threads; only
 //! these plain Rust messages cross thread boundaries.
 
-use avoicia_ipc::protocol::EngineEvent;
+use avoicia_ipc::protocol::{ContinueSep, EngineEvent};
 use crossbeam_channel::{Receiver, Sender};
 
 /// IPC thread -> VoiceEngine thread.
@@ -24,6 +24,24 @@ pub enum AsrMsg {
     Transcribe {
         pcm: Vec<i16>,
     },
+    /// Approve the pending draft (MakeList today; financial intents later).
+    /// `draft_id` is echoed from the IntentResult so a stale approval for a
+    /// superseded draft can be ignored.
+    Approve {
+        draft_id: Option<u64>,
+    },
+    Reject {
+        draft_id: Option<u64>,
+    },
+    /// Enter continue mode. The next `Transcribe` appends the new utterance
+    /// to the stored last-result transcript with `sep` instead of treating
+    /// it as fresh. Single-shot: the flag clears after the next `Transcribe`.
+    Continue {
+        sep: ContinueSep,
+    },
+    /// Drop the last-result transcript and any pending draft. The backend
+    /// is left loaded — the user is clearing the UI, not shutting down.
+    ClearTranscript,
     Shutdown,
 }
 

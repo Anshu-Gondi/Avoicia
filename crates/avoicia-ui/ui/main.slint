@@ -26,6 +26,9 @@ export component MainWindow inherits Window {
     in-out property <string> intent-summary: "No intent yet";
     in-out property <string> telemetry-summary: "RSS: -- MiB | HWM: -- MiB";
     in-out property <[ModelItem]> models: [];
+    /// Set by lib.rs from `EngineEvent::IntentResult.continuable`. VoiceStage
+    /// uses it to decide whether to show "Add more to this request".
+    in-out property <bool> intent-continuable: false;
 
     // Live responsiveness sample Y coordinates (viewbox-height: 40; smaller y = higher/faster response)
     in-out property <float> p1-y: 26.0;
@@ -43,11 +46,14 @@ export component MainWindow inherits Window {
     callback toggle-model-active(string);
     callback approve-intent();
     callback reject-intent();
+    callback continue-capture(string);
+    callback clear-transcript();
     callback sample-responsiveness(float);
     callback accept-terms();
     callback open-docs(string);
     callback recover-license();
     callback deactivate-license();
+    callback copy-transcript();
 
     VerticalLayout {
         padding: 14px;
@@ -158,10 +164,14 @@ export component MainWindow inherits Window {
             recording <=> root.recording;
             transcript <=> root.transcript;
             intent-summary <=> root.intent-summary;
+            intent-continuable <=> root.intent-continuable;
             toggle-capture => { root.toggle-capture(); }
             select-language(lang) => { root.select-language(lang); }
             approve-intent => { root.approve-intent(); }
             reject-intent => { root.reject-intent(); }
+            continue-capture(sep) => { root.continue-capture(sep); }
+            clear-transcript => { root.clear-transcript(); }
+            copy-transcript => { root.copy-transcript(); }
         }
 
         // Tab 1: Languages & Voice Packs

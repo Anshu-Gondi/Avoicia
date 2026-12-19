@@ -12,6 +12,10 @@ pub(super) fn extract_slots(
     language: TranscriptLanguage,
     kind: IntentKind,
 ) -> ExtractedSlots {
+    // MakeList carries its payload as the whole cleaned transcript, not slots.
+    if kind == IntentKind::MakeList {
+        return ExtractedSlots::default();
+    }
     let amount = if matches!(
         kind,
         IntentKind::RecordExpense
@@ -152,6 +156,7 @@ pub(super) fn missing_for(kind: IntentKind, slots: ExtractedSlots) -> MissingSlo
         | IntentKind::PortfolioAndAllocation
         | IntentKind::UnitEconomicsAndMargin
         | IntentKind::InfraAndVendorSpend
+        | IntentKind::MakeList
         | IntentKind::Unknown => {}
     }
     missing

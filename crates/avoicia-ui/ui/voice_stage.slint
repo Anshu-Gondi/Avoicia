@@ -6,17 +6,28 @@ export component VoiceStage inherits VerticalLayout {
     in-out property <string> transcript: "";
     in-out property <string> intent-summary: "";
     in-out property <bool> auto-type-enabled: true;
+    /// True when the UI may offer a "Continue / Add more" button for the
+    /// current intent. Set by lib.rs from `EngineEvent::IntentResult.continuable`
+    /// (MakeList always; financial intents with missing slots).
+    in-out property <bool> intent-continuable: false;
 
     callback toggle-capture();
     callback select-language(string);
     callback approve-intent();
     callback reject-intent();
+    callback copy-transcript();
+    /// Continue the last result: `sep` is "comma" (append as new list item)
+    /// or "space" (append as sentence continuation / slot fill).
+    callback continue-capture(string);
+    callback clear-transcript();
 
     property <bool> is-processing: !root.recording && root.transcript != "" && root.transcript.starts-with("[");
+
     property <bool> has-ask-prompt: root.intent-summary != "" &&
         root.intent-summary != "No intent yet" &&
         !root.intent-summary.starts-with("Approved") &&
-        !root.intent-summary.starts-with("Rejected");
+        !root.intent-summary.starts-with("Rejected") &&
+        !root.intent-summary.starts-with("List ready");
 
     property <string> stage-label: root.recording
         ? "Listening"
@@ -138,6 +149,90 @@ export component VoiceStage inherits VerticalLayout {
                 wrap: word-wrap;
                 vertical-stretch: 1;
             }
+
+            // Action row: Clear (when there's something to clear), Add more items
+            // (after ListComplete), Copy (always).
+            HorizontalLayout {
+                alignment: end;
+                spacing: 6px;
+
+                // Clear button. Hidden while recording so an in-flight
+                // FinalTranscript can't repopulate the transcript right after
+                // the user clears. Also hidden when there's nothing to clear
+                // (empty transcript and no intent summary).
+                if !root.recording && (root.transcript != "" || root.intent-summary != "No intent yet"): Rectangle {
+                    height: 26px;
+                    border-radius: Theme.tokens.radius;
+                    background: Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+
+                        Text {
+                            text: "Clear";
+                            color: Theme.tokens.text;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { root.clear-transcript(); }
+                    }
+                }
+
+                // After ListComplete, offer "Add more items" to continue the list.
+                if root.intent-summary.starts-with("List ready"): Rectangle {
+                    height: 26px;
+                    border-radius: Theme.tokens.radius;
+                    background: Theme.tokens.accent;
+                    border-color: Theme.tokens.accent;
+                    border-width: 1px;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+
+                        Text {
+                            text: "Add more items";
+                            color: #ffffff;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { root.continue-capture("comma"); }
+                    }
+                }
+
+                Rectangle {
+                    height: 26px;
+                    border-radius: Theme.tokens.radius;
+                    background: Theme.tokens.surface-alt;
+                    border-color: Theme.tokens.border;
+                    border-width: 1px;
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+
+                        Text {
+                            text: "Copy";
+                            color: root.transcript == "" ? Theme.tokens.text-muted : Theme.tokens.text;
+                            font-size: 11px;
+                            vertical-alignment: center;
+                        }
+                    }
+
+                    TouchArea {
+                        clicked => { root.copy-transcript(); }
+                    }
+                }
+            }
         }
     }
 
@@ -207,6 +302,28 @@ export component VoiceStage inherits VerticalLayout {
                     TouchArea {
                         clicked => { root.reject-intent(); }
                     }
+                }
+            }
+
+            // "Add more" button: shown when the intent is continuable (MakeList
+            // always; financial intents with missing slots).
+            if root.intent-continuable: Rectangle {
+                height: 32px;
+                border-radius: Theme.tokens.radius;
+                background: Theme.tokens.surface-alt;
+                border-color: Theme.tokens.border;
+                border-width: 1px;
+
+                Text {
+                    text: "Add more to this request";
+                    color: Theme.tokens.text;
+                    font-size: 12px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                TouchArea {
+                    clicked => { root.continue-capture("space"); }
                 }
             }
         }

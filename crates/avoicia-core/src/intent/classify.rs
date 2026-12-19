@@ -25,7 +25,7 @@ pub const MIN_CONFIDENCE: f32 = 0.80;
 
 /// A winner must exceed the next distinct intent by at least this many points.
 const MIN_SCORE_MARGIN: u8 = 12;
-const INTENT_COUNT: usize = 15;
+const INTENT_COUNT: usize = 16;
 const MAX_MISSING_SLOTS: usize = 4;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -49,6 +49,9 @@ pub enum IntentKind {
     // Executive CEO / CFO / CTO intents (indices 13..15)
     UnitEconomicsAndMargin,
     InfraAndVendorSpend,
+    // Conversational: "make this a list" / "list these out" / "बनाओ लिस्ट".
+    // The whole cleaned transcript is the payload; no slots are required.
+    MakeList,
     Unknown,
 }
 
@@ -70,6 +73,7 @@ impl IntentKind {
             Self::PortfolioAndAllocation => Some(12),
             Self::UnitEconomicsAndMargin => Some(13),
             Self::InfraAndVendorSpend => Some(14),
+            Self::MakeList => Some(15),
             Self::Unknown => None,
         }
     }
@@ -82,6 +86,7 @@ impl IntentKind {
                 | Self::TransferMoney
                 | Self::SetBudget
                 | Self::PayBill
+                | Self::MakeList
         )
     }
 }
@@ -380,6 +385,7 @@ fn kind_from_index(index: usize) -> IntentKind {
         12 => IntentKind::PortfolioAndAllocation,
         13 => IntentKind::UnitEconomicsAndMargin,
         14 => IntentKind::InfraAndVendorSpend,
+        15 => IntentKind::MakeList,
         _ => IntentKind::Unknown,
     }
 }
@@ -406,26 +412,57 @@ fn contains_negation(text: &str, language: TranscriptLanguage) -> bool {
 }
 
 /// Finds the first standalone phrase without allocating or changing text.
+///
+/// Optimization: the scan is byte-indexed and rejects on the first byte
+/// before doing any substring/case work. For an ASCII phrase in ASCII text
+/// this is a `memchr`-like scan; for non-ASCII (Devanagari, accented Latin)
+/// it falls back to UTF-8 boundary stepping at each byte offset that starts a
+/// char, which is still cheaper than decoding every candidate with
+/// `to_lowercase`.
 pub(super) fn find_phrase(text: &str, phrase: &str) -> Option<TextSpan> {
     if phrase.is_empty() || phrase.len() > text.len() {
         return None;
     }
+
+    // ASCII fast path: phrase and text are both ASCII. Byte indexing is
+    // always a char boundary, `is_word_byte` is a single comparison, and
+    // `eq_ignore_ascii_case` is a tight loop with no Unicode decode.
+    if phrase.is_ascii() && text.is_ascii() {
+        return find_phrase_ascii(text.as_bytes(), phrase.as_bytes());
+    }
+
+    // General path: at least one side is non-ASCII. Step by UTF-8 char
+    // boundaries so `text.get(start..end)` is always a valid slice, and
+    // compare with the Unicode case-fold only when needed.
+    let phrase_bytes = phrase.as_bytes();
+    let first_byte = phrase_bytes[0];
     for (start, _) in text.char_indices() {
+        // Cheap prefilter: the first byte of the phrase (its UTF-8 lead byte)
+        // must match the first byte at this offset. Compare case-insensitively
+        // for ASCII letters so "Transfer" matches the phrase "transfer"; for
+        // non-ASCII lead bytes (0xC2..0xF4) `eq_ignore_ascii_case` reduces to
+        // `==` since neither byte is an ASCII letter.
+        if !text.as_bytes()[start].eq_ignore_ascii_case(&first_byte) {
+            continue;
+        }
         let end = start.checked_add(phrase.len())?;
         if end > text.len() || !text.is_char_boundary(end) {
             continue;
         }
-        if !phrase_eq_case_insensitive(text.get(start..end)?, phrase) {
+        let candidate = &text[start..end];
+        if !phrase_eq_case_insensitive(candidate, phrase) {
             continue;
         }
+        // Boundary check after the compare here: for non-ASCII we pay the
+        // char decode only when the substring already matched, which is rare.
         let left_ok = text[..start]
             .chars()
             .next_back()
-            .map_or(true, |ch| !is_word_char(ch));
+            .map_or(true, |c| !is_word_char(c));
         let right_ok = text[end..]
             .chars()
             .next()
-            .map_or(true, |ch| !is_word_char(ch));
+            .map_or(true, |c| !is_word_char(c));
         if left_ok && right_ok {
             return TextSpan::new(start, end);
         }
@@ -433,7 +470,48 @@ pub(super) fn find_phrase(text: &str, phrase: &str) -> Option<TextSpan> {
     None
 }
 
+/// ASCII-only path: byte scan with boundary check first, then
+/// `eq_ignore_ascii_case`. No UTF-8 decoding, no Unicode case folding.
+fn find_phrase_ascii(text: &[u8], phrase: &[u8]) -> Option<TextSpan> {
+    let plen = phrase.len();
+    if plen == 0 || plen > text.len() {
+        return None;
+    }
+    let first = phrase[0];
+    // `memchr`-style scan: find the first byte that matches, then verify.
+    let mut i = 0usize;
+    while i + plen <= text.len() {
+        // Advance to the next occurrence of the first byte.
+        let Some(rel) = text[i..text.len() - plen + 1]
+            .iter()
+            .position(|&b| b.eq_ignore_ascii_case(&first))
+        else {
+            return None;
+        };
+        let start = i + rel;
+        let end = start + plen;
+
+        // Boundary check FIRST — cheap byte comparisons, no UTF-8 decode.
+        let left_ok = start == 0 || !is_word_byte(text[start - 1]);
+        let right_ok = end == text.len() || !is_word_byte(text[end]);
+        if !left_ok || !right_ok {
+            i = start + 1;
+            continue;
+        }
+
+        // Only now do the case-insensitive compare.
+        if text[start..end].eq_ignore_ascii_case(phrase) {
+            return TextSpan::new(start, end);
+        }
+        i = start + 1;
+    }
+    None
+}
+
 fn phrase_eq_case_insensitive(candidate: &str, phrase: &str) -> bool {
+    if candidate.is_ascii() && phrase.is_ascii() {
+        return candidate.eq_ignore_ascii_case(phrase);
+    }
     candidate == phrase
         || candidate.eq_ignore_ascii_case(phrase)
         || candidate
@@ -444,6 +522,14 @@ fn phrase_eq_case_insensitive(candidate: &str, phrase: &str) -> bool {
 
 pub(super) fn is_word_char(ch: char) -> bool {
     ch.is_alphanumeric() || ch == '_'
+}
+
+/// Byte-level word-char test for the ASCII fast path. Matches `is_word_char`
+/// exactly for ASCII bytes (alphanumeric ASCII or `_`), which is all the
+/// ASCII path ever sees.
+#[inline]
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
 }
 
 pub(super) fn skip_whitespace(text: &str, mut index: usize) -> usize {
